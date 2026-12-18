@@ -7,11 +7,11 @@ RoboCar is a modular, low footprint and easy to deploy autonomous driving softwa
 <img src="./robocar_overview.png" width="770"/>
 
 #### Hardware List
-- **LiDAR:** [Ouster OS1-64](https://ouster.com/products/hardware/os1-lidar-sensor), roof-mounted, 360° coverage
-- **Cameras:** surround-view cameras (front, rear, front corners and sides) and a windshield-mounted camera, via V4L2
-- **GNSS:** Trimble receiver, using the GSOF protocol
-- **Drive-by-wire:** CAN interface based on [OSCC](https://github.com/PolySync/oscc)
-- **Compute:** in-vehicle computer running ROS2, with a GPU for `robocar_ai`
+- **Vehicle:** KIA Soul EV (2018), with built-in drive-by-wire capabilities
+- **Drive-by-wire:** PolySync DriveKit CAN interface, based on [OSCC](https://github.com/PolySync/oscc)
+- **GNSS-INS:** Trimble BX992 with dual roof antennas, RTK-corrected, using the GSOF protocol
+- **Cameras:** 6× GSML cameras (60°/120°/190° horizontal FOV) roof-mounted covering front, rear and sides, plus a V4L2 windshield-mounted camera
+- **LiDAR:** [Ouster OS1-64](https://ouster.com/products/hardware/os1-lidar-sensor), 64 channels, 360° FOV
 
 ## Get Started
 
