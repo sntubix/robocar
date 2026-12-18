@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_SIMULATION_SIM_OBJECTS_COMPONENT_H
-#define ROBOCAR_SIMULATION_SIM_OBJECTS_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 #include "robocar/simulation/sim_objects_agent.h"
@@ -19,7 +18,7 @@ namespace robocar
         class SimObjectsComponent : public robocar::Component
         {
         public:
-            SimObjectsComponent(const robocar::Params &params);
+            SimObjectsComponent(const std::string& name);
 
             void serve() override;
 
@@ -47,5 +46,3 @@ namespace robocar
 
     } // namespace simulation
 } // namespace robocar
-
-#endif // ROBOCAR_SIMULATION_SIM_OBJECTS_COMPONENT_H

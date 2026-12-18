@@ -4,80 +4,91 @@
  */
 
 #include "robocar/map/map_component.h"
-#include "robocar/core/utils/geodesy.h"
+#include "robocar/core/geodesy.h"
 
-#include <rapidjson/document.h>
+#include <filesystem>
+#include <fstream>
+
+#include <nlohmann/json.hpp>
 
 namespace robocar
 {
 	namespace map
 	{
 
-		MapComponent::MapComponent(const robocar::Params &params) : robocar::Component(params)
+		MapComponent::MapComponent(const std::string& name) : robocar::Component(name)
 		{
 			// params
-			_trace = load_waypoints(params.get("map").to_string());
-			_map_geofeatures = std::filesystem::canonical(params.get("map_geofeatures").to_string()).string();
-			_map_virtual_geofeatures = std::filesystem::canonical(params.get("map_virtual_geofeatures").to_string()).string();
-			_waypoints_length = params.get("waypoints_length").to_int();
+			this->declare_parameter("map", "");
+			this->declare_parameter("waypoints_length", 15);
+			this->declare_parameter("waypoints_interdistance", 0.3);
+			this->declare_parameter("waypoints_interdistance_max", 15.0);
+			this->declare_parameter("waypoints_delta", 0.5);
+			this->declare_parameter("x_overlap_offset", 55.0);
+
+			_map_filename = this->get_parameter("map").as_string();
+			_waypoints_length = this->get_parameter("waypoints_length").as_int();
 			if (_waypoints_length <= 0)
 			{
 				throw std::invalid_argument("'waypoints_length' must be > 0");
 			}
-			_waypoints_interdistance = params.get("waypoints_interdistance").to_double();
+			_waypoints_interdistance = this->get_parameter("waypoints_interdistance").as_double();
 			if (_waypoints_interdistance <= 0.0)
 			{
 				throw std::invalid_argument("'waypoints_interdistance' must be > 0.0");
 			}
-			_waypoints_interdistance_max = params.get("waypoints_interdistance_max").to_double();
+			_waypoints_interdistance_max = this->get_parameter("waypoints_interdistance_max").as_double();
 			if (_waypoints_interdistance_max <= 0.0)
 			{
 				throw std::invalid_argument("'waypoints_interdistance_max' must be > 0.0");
 			}
-			_waypoints_delta = params.get("waypoints_delta").to_double();
+			_waypoints_delta = this->get_parameter("waypoints_delta").as_double();
 			if (_waypoints_delta <= 0.0)
 			{
 				throw std::invalid_argument("'waypoints_delta' must be > 0.0");
 			}
-			_x_overlap_offset = params.get("x_overlap_offset").to_double();
+			_x_overlap_offset = this->get_parameter("x_overlap_offset").as_double();
 			if (_x_overlap_offset <= 0.0)
 			{
 				throw std::invalid_argument("'x_overlap_offset' must be > 0.0");
 			}
 
 			// init loc
-			_loc.x = 0.0;
-			_loc.y = 0.0;
+			_loc.ref_lat = 0.0;
+			_loc.ref_lon = 0.0;
+			_loc.pose.position.x = 0.0;
+			_loc.pose.position.y = 0.0;
+			_loc.pose.position.z = 0.0;
+			_loc.pose.orientation.x = 0.0;
+			_loc.pose.orientation.y = 0.0;
+			_loc.pose.orientation.z = 0.0;
+			_loc.pose.orientation.w = 1.0;
 			_loc.pitch = 0.0;
 			_loc.yaw = 0.0;
 			_loc.vel = 0.0;
 			_loc.accel = 0.0;
-			_loc.sigma_x = 0.0;
-			_loc.sigma_y = 0.0;
+			_loc.pos_rms = 0.0;
 
-			// load map markers
-			_geofeature_markers = get_geofeature_markers();
-			_virtual_geofeature_markers = get_virtual_geofeature_markers();
-
-			// create trace marker
-			_trace_marker.id = 0;
-			_trace_marker.header.stamp = this->get_clock()->now();
-			_trace_marker.header.frame_id = "map";
-			_trace_marker.action = visualization_msgs::msg::Marker::ADD;
-			_trace_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-			_trace_marker.pose.orientation.w = 1.0;
-			_trace_marker.scale.x = 0.4;
-			_trace_marker.scale.y = 0.4;
-			_trace_marker.color.a = 0.5f;
-			_trace_marker.color.r = 0.7f;
-			_trace_marker.color.g = 0.7f;
-			_trace_marker.color.b = 0.7f;
-			for (size_t i = 0; i < _trace.waypoints.size(); i++)
+			// create path marker
+			_path_marker.id = 0;
+			_path_marker.header.stamp = this->get_clock()->now();
+			_path_marker.header.frame_id = "map";
+			_path_marker.action = visualization_msgs::msg::Marker::ADD;
+			_path_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+			_path_marker.pose.orientation.w = 1.0;
+			_path_marker.scale.x = 0.4;
+			_path_marker.scale.y = 0.4;
+			_path_marker.color.a = 0.5f;
+			_path_marker.color.r = 0.7f;
+			_path_marker.color.g = 0.7f;
+			_path_marker.color.b = 0.7f;
+			for (size_t i = 0; i < _path.waypoints.size(); i++)
 			{
 				geometry_msgs::msg::Point point;
-				point.x = _trace.waypoints[i].x;
-				point.y = _trace.waypoints[i].y;
-				_trace_marker.points.push_back(point);
+				point.x = _path.waypoints[i].pos.x;
+				point.y = _path.waypoints[i].pos.y;
+				point.z = _path.waypoints[i].pos.z;
+				_path_marker.points.push_back(point);
 			}
 
 			// waypoints marker
@@ -96,86 +107,93 @@ namespace robocar
 
 			// publishers
 			_pub_waypoints = this->create_publisher<msg::Path>("map/waypoints", 1);
-			_pub_geofeatures = this->create_publisher<visualization_msgs::msg::MarkerArray>("viz/map/geofeatures", 1);
-			_pub_virtual_geofeatures = this->create_publisher<visualization_msgs::msg::MarkerArray>("viz/map/virtual_geofeatures", 1);
-			_pub_trace_marker = this->create_publisher<visualization_msgs::msg::Marker>("viz/map/trace", 1);
+			_pub_path_marker = this->create_publisher<visualization_msgs::msg::Marker>("viz/map/path", 1);
 			_pub_waypoints_marker = this->create_publisher<visualization_msgs::msg::Marker>("viz/map/waypoints", 1);
 			// subscribers
-			_sub_loc = this->create_subscription<msg::Localization>("localization/position", 1,
+			_sub_loc = this->create_subscription<msg::Localization>("localization/localization", 1,
 																	std::bind(&MapComponent::on_localization,
 																			  this, std::placeholders::_1));
 		}
 
-		msg::Path MapComponent::load_waypoints(const std::string &filename)
+		msg::Path MapComponent::load_waypoints(const std::string &filename, double ref_lat, double ref_lon)
 		{
-			msg::Path trace;
+			msg::Path path;
 
 			if (!std::filesystem::exists(filename))
 				throw std::runtime_error("map file does not exist '" + filename + "'");
 
 			// open file
-			std::ifstream fs(filename, std::ios::in);
-			std::string json((std::istreambuf_iterator<char>(fs)), std::istreambuf_iterator<char>());
+			auto fs = std::ifstream(filename, std::ios::in);
+			auto json_str = std::string((std::istreambuf_iterator<char>(fs)), std::istreambuf_iterator<char>());
+
 			// parse file
-			rapidjson::Document d;
-			d.Parse(json.c_str());
-			if (!d.IsObject())
+			nlohmann::json map = nlohmann::json::parse(json_str);
+			if (!map.is_object())
 				throw std::runtime_error("unable to parse map file '" + filename + "'");
 
 			// get features
-			rapidjson::Value &features = d["features"];
-			if (features.IsNull())
+			if (!map.contains("features"))
 				throw std::runtime_error("expected member 'features' in map: " + filename);
-			trace.waypoints.resize(static_cast<int>(features.Size()));
+			auto &features = map["features"];
+			path.waypoints.resize(static_cast<int>(features.size()));
 
 			// get points
 			geodesy::Position _prev_pos = {0.0, 0.0};
-			for (int i = 0; i < static_cast<int>(features.Size()); ++i)
+			for (int i = 0; i < static_cast<int>(features.size()); i++)
 			{
+				auto &feature = features[i];
+
 				// get properties
-				auto &properties = features[i]["properties"];
-				if (properties.IsNull())
+				if (!feature.contains("properties"))
 					throw std::runtime_error("expected member 'properties' for waypoint: " + std::to_string(i));
+				auto &properties = feature["properties"];
 
 				// get waypoint index
-				rapidjson::Value id;
-				if (properties.HasMember("id"))
+				nlohmann::json id;
+				if (properties.contains("id"))
 					id = properties["id"];
-				else if (properties.HasMember("name"))
+				else if (properties.contains("name"))
 					id = properties["name"];
-				else if (properties.HasMember("Name"))
+				else if (properties.contains("Name"))
 					id = properties["Name"];
 				else
 					throw std::runtime_error("expected member 'id' or 'name' for waypoint: " + std::to_string(i));
+
 				int index = 0;
-				if (id.IsInt())
-					index = id.GetInt();
-				else if (id.IsString())
-					index = -robocar::utils::string2number<int>(id.GetString());
+				if (id.is_number_integer())
+					index = id.get<int>();
+				else if (id.is_string())
+					index = -robocar::utils::string2number<int>(id.get<std::string>());
 				else
 					throw std::runtime_error("invalid 'id' for waypoint: " + std::to_string(i));
 				if (index < 0)
 					index = std::abs(index);
 
+				// check index
+				if (index >= static_cast<int>(path.waypoints.size()))
+				{
+					throw std::runtime_error("out of range 'id' for waypoint: " + std::to_string(i));
+				}
+
 				// get coordinates
-				auto &coord = features[i]["geometry"]["coordinates"];
-				if (coord.IsNull())
+				if (!feature.contains("geometry") || !feature["geometry"].contains("coordinates"))
 					throw std::runtime_error("invalid 'coordinates' for waypoint: " + std::to_string(i));
-				double latitude = coord[1].GetDouble() * M_PI / 180.0;
-				double longitude = coord[0].GetDouble() * M_PI / 180.0;
-				if (i == 0)
-					geodesy::Geodesy::set_pos_ref(latitude, longitude);
-				auto pos = geodesy::Geodesy::get_pos(latitude, longitude);
-				trace.waypoints[index].x = pos.x();
-				trace.waypoints[index].y = pos.y();
+				auto &coord = feature["geometry"]["coordinates"];
+				double latitude = coord[1].get<double>() * M_PI / 180.0;
+				double longitude = coord[0].get<double>() * M_PI / 180.0;
+
+				auto pos = geodesy::get_pos(latitude, longitude, ref_lat, ref_lon);
+				path.waypoints[index].pos.x = pos.x();
+				path.waypoints[index].pos.y = pos.y();
+				path.waypoints[index].pos.z = 0.0;
 
 				// get heading
-				if (properties.HasMember("heading"))
+				if (properties.contains("heading"))
 				{
-					double heading = (5 * M_PI / 2) - (properties["heading"].GetDouble() * M_PI / 180.0);
+					double heading = (5 * M_PI / 2) - (properties["heading"].get<double>() * M_PI / 180.0);
 					if (heading >= (2 * M_PI))
 						heading -= (2 * M_PI);
-					trace.waypoints[index].yaw = heading;
+					path.waypoints[index].yaw = heading;
 				}
 				else
 				{
@@ -187,24 +205,24 @@ namespace robocar
 					{
 						heading = atan2(dy, dx);
 					}
-					trace.waypoints[index].yaw = heading;
+
+					path.waypoints[index].yaw = heading;
 					if (index > 0)
 					{
-						trace.waypoints[index - 1].yaw = heading;
+						path.waypoints[index - 1].yaw = heading;
 					}
 				}
 				_prev_pos = pos;
 
 				// get speed
 				double velocity = 0.0;
-				if (properties.HasMember("speed"))
-					velocity = properties["speed"].GetDouble();
-				else if (properties.HasMember("Field_4"))
+				if (properties.contains("speed"))
 				{
-					auto str = properties["Field_4"].GetString();
-					if (!str)
-						throw std::runtime_error("unable to get velocity limit for waypoint: " + std::to_string(i));
-					// remove text around value
+					velocity = properties["speed"].get<double>();
+        		}
+				else if (properties.contains("Field_4"))
+				{
+					auto str = properties["Field_4"].get<std::string>();
 					std::string speed_str(str);
 					speed_str = speed_str.substr(7, speed_str.length());
 					for (size_t i = 0; i < 4; i++)
@@ -213,81 +231,110 @@ namespace robocar
 					velocity = robocar::utils::string2number<double>(speed_str) * 0.44704;
 				}
 				else
+				{
 					throw std::runtime_error("expected member 'speed' for waypoint: " + std::to_string(i));
+				}
+
 				if (velocity < 0.0)
 					throw std::runtime_error("velocity limit < 0 for waypoint: " + std::to_string(i));
 				if (velocity == 0.0)
 					RCLCPP_WARN(this->get_logger(), "velocity limit is 0 for waypoint: %d", i);
-				trace.waypoints[index].vel = velocity;
+
+				path.waypoints[index].vel = velocity;
 
 				// check traffic light
-				if (properties.HasMember("traffic_light"))
+				if (properties.contains("traffic_light"))
 				{
-					trace.waypoints[index].tfl = properties["traffic_light"].GetBool();
-					if (properties.HasMember("traffic_light_right"))
+					path.waypoints[index].tfl = properties["traffic_light"].get<bool>();
+					if (properties.contains("traffic_light_right"))
 					{
-						trace.waypoints[index].tfl_right = properties["traffic_light_right"].GetBool();
+						path.waypoints[index].tfl_right = properties["traffic_light_right"].get<bool>();
 					}
 					else
 					{
-						trace.waypoints[index].tfl_right = true;
+						path.waypoints[index].tfl_right = true;
 					}
 				}
 				else
 				{
-					trace.waypoints[index].tfl = false;
-					trace.waypoints[index].tfl_right = false;
+					path.waypoints[index].tfl = false;
+					path.waypoints[index].tfl_right = false;
 				}
 			}
 
 			fs.close();
-			RCLCPP_INFO(this->get_logger(), "waypoints loaded: %zu", trace.waypoints.size());
+			RCLCPP_INFO(this->get_logger(), "waypoints loaded: %zu", path.waypoints.size());
 
-			return trace;
+			return path;
 		}
 
 		void MapComponent::serve()
 		{
-			// check trace
-			if (_trace.waypoints.empty())
+			// check path reload
+			msg::Localization loc;
+			{
+				std::lock_guard<std::mutex> lock(_mtx);
+
+				loc = _loc;
+				if (_reload_path)
+				{
+					// reload path
+					_path = load_waypoints(_map_filename, loc.ref_lat, loc.ref_lon);
+
+					// update path marker
+					_path_marker.points.clear();
+					for (size_t i = 0; i < _path.waypoints.size(); i++)
+					{
+						geometry_msgs::msg::Point point;
+						point.x = _path.waypoints[i].pos.x;
+						point.y = _path.waypoints[i].pos.y;
+						point.z = _path.waypoints[i].pos.z;
+						_path_marker.points.push_back(point);
+					}
+
+					_reload_path = false;
+				}
+			}
+
+			// check path
+			if (_path.waypoints.empty())
 			{
 				return;
 			}
 
-			_mtx.lock();
-			auto loc = _loc;
-			_mtx.unlock();
-
 			static size_t frame_counter = 0;
 			msg::Path waypoints;
 			{
-				frame_counter = get_closest_waypoint(frame_counter);
+				frame_counter = get_closest_waypoint(_path, frame_counter, loc);
 				const size_t starting_counter = frame_counter;
 				size_t tmp_index = frame_counter;
 
 				msg::MapWaypoint p;
-				p.x = loc.x;
-				p.y = loc.y;
-				double Dx = 0.0, Dy = 0.0;
+				p.pos.x = loc.pose.position.x;
+				p.pos.y = loc.pose.position.y;
+				p.pos.z = loc.pose.position.z;
+				double Dx = 0.0, Dy = 0.0, Dz = 0.0;
 				do
 				{
-					auto c = _trace.waypoints[tmp_index];
-					double dx = std::abs(c.x - p.x);
-					double dy = std::abs(c.y - p.y);
-					double edist = std::sqrt((dx * dx) + (dy * dy));
+					auto c = _path.waypoints[tmp_index];
+					double dx = std::abs(c.pos.x - p.pos.x);
+					double dy = std::abs(c.pos.y - p.pos.y);
+					double dz = std::abs(c.pos.z - p.pos.z);
+					double edist = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
 
 					if (((edist >= _waypoints_interdistance) || (waypoints.waypoints.size() == 0)) && (edist <= _waypoints_interdistance_max))
 					{
-						if ((Dx != 0.0 && dx < Dx - _x_overlap_offset) || (Dy != 0.0 && dy < Dy - _x_overlap_offset))
+						if ((Dx != 0.0 && dx < Dx - _x_overlap_offset) || (Dy != 0.0 && dy < Dy - _x_overlap_offset) || (Dz != 0.0 && dz < Dz - _x_overlap_offset))
 							break;
 						waypoints.waypoints.push_back(c);
 
 						p = c;
 						Dx = dx;
 						Dy = dy;
+						Dz = dz;
 					}
 
-					tmp_index = (tmp_index + 1) % _trace.waypoints.size();
+					tmp_index = (tmp_index + 1) % _path.waypoints.size();
 				} while (waypoints.waypoints.size() < _waypoints_length && tmp_index != starting_counter);
 			}
 
@@ -297,35 +344,44 @@ namespace robocar
 				msg::MapWaypoint waypoint = waypoints.waypoints[i];
 
 				// remove waypoints behind vehicle
-				double x_v = std::cos(loc.yaw) * waypoint.x + std::sin(loc.yaw) * waypoint.y - std::cos(loc.yaw) * loc.x - std::sin(loc.yaw) * loc.y;
+				double x_v = std::cos(loc.yaw) * waypoint.pos.x + std::sin(loc.yaw) * waypoint.pos.y
+							 - std::cos(loc.yaw) * loc.pose.position.x - std::sin(loc.yaw) * loc.pose.position.y;
 				if (x_v <= 0.0)
 				{
 					continue;
 				}
 
-				double x_0 = waypoint.x;
-				double y_0 = waypoint.y;
-				double x_1 = waypoints.waypoints[i + 1].x;
-				double y_1 = waypoints.waypoints[i + 1].y;
+				double x_0 = waypoint.pos.x;
+				double y_0 = waypoint.pos.y;
+				double z_0 = waypoint.pos.z;
+				double x_1 = waypoints.waypoints[i + 1].pos.x;
+				double y_1 = waypoints.waypoints[i + 1].pos.y;
+				double z_1 = waypoints.waypoints[i + 1].pos.z;
 				double dx = x_1 - x_0;
 				double dy = y_1 - y_0;
+				double dz = z_1 - z_0;
+				double velocity = waypoint.vel;
 
 				// distance between the two waypoints to interpolate
 				double d = 0.0;
-				double d_max = std::sqrt((dx * dx) + (dy * dy));
+				double d_max = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
 				if (d_max == 0.0)
 					continue;
-				// direction angle and velocity slope
-				double theta = atan2(dy, dx);
-				double v_slope = (waypoints.waypoints[i + 1].vel - waypoint.vel) / d_max;
-				double velocity = waypoint.vel;
+
+				// unit direction vector
+				double ux = dx / d_max;
+				double uy = dy / d_max;
+				double uz = dz / d_max;
+				// unit velocity
+				double uv = (waypoints.waypoints[i + 1].vel - velocity) / d_max;
 
 				while (d < d_max)
 				{
 					// create new waypoint
 					msg::MapWaypoint waypoint_int;
-					waypoint_int.x = x_0;
-					waypoint_int.y = y_0;
+					waypoint_int.pos.x = x_0;
+					waypoint_int.pos.y = y_0;
+					waypoint_int.pos.z = z_0;
 					waypoint_int.yaw = waypoint.yaw;
 					waypoint_int.vel = velocity;
 					// traffic light only for the first waypoint
@@ -343,29 +399,22 @@ namespace robocar
 					waypoints_lane.waypoints.push_back(waypoint_int);
 
 					// interpolation
-					velocity += v_slope * _waypoints_delta;
-					x_0 += _waypoints_delta * cos(theta);
-					y_0 += _waypoints_delta * sin(theta);
+					x_0 += _waypoints_delta * ux;
+					y_0 += _waypoints_delta * uy;
+					z_0 += _waypoints_delta * uz;
+					velocity += _waypoints_delta * uv;
 					d += _waypoints_delta;
 				}
 			}
+
+			// publish path
+			waypoints_lane.header.stamp = loc.header.stamp;
+			waypoints_lane.header.frame_id = "map";
 			_pub_waypoints->publish(waypoints_lane);
 
-			// publish geofeature markers
-			for (size_t i = 0; i < _geofeature_markers.markers.size(); i++)
-			{
-				_geofeature_markers.markers.at(i).header.stamp = loc.header.stamp;
-			}
-			for (size_t i = 0; i < _virtual_geofeature_markers.markers.size(); i++)
-			{
-				_virtual_geofeature_markers.markers.at(i).header.stamp = loc.header.stamp;
-			}
-			_pub_geofeatures->publish(_geofeature_markers);
-			_pub_virtual_geofeatures->publish(_virtual_geofeature_markers);
-
-			// publish trace marker
-			_trace_marker.header.stamp = loc.header.stamp;
-			_pub_trace_marker->publish(_trace_marker);
+			// publish path marker
+			_path_marker.header.stamp = loc.header.stamp;
+			_pub_path_marker->publish(_path_marker);
 
 			// publish waypoints marker
 			if (waypoints_lane.waypoints.size() > 0)
@@ -385,8 +434,9 @@ namespace robocar
 				for (size_t i = 0; i < waypoints_lane.waypoints.size(); i++)
 				{
 					geometry_msgs::msg::Point point;
-					point.x = waypoints_lane.waypoints[i].x;
-					point.y = waypoints_lane.waypoints[i].y;
+					point.x = waypoints_lane.waypoints[i].pos.x;
+					point.y = waypoints_lane.waypoints[i].pos.y;
+					point.z = waypoints_lane.waypoints[i].pos.z;
 					_waypoints_marker.points.push_back(point);
 				}
 
@@ -394,161 +444,47 @@ namespace robocar
 			}
 		}
 
-		size_t MapComponent::get_closest_waypoint(size_t frame_counter)
+		size_t MapComponent::get_closest_waypoint(const msg::Path& path, size_t frame_counter,
+												  const msg::Localization& loc)
 		{
-			_mtx.lock();
-			auto loc = _loc;
-			_mtx.unlock();
-
-			// check trace
-			if (_trace.waypoints.empty())
+			// check path
+			if (path.waypoints.empty())
 			{
 				return 0;
 			}
 
 			size_t tmp_index = frame_counter;
 			double abs_error_i, temp_error = 999999999999.9;
-			uint counter = 0;
-			while (counter < _trace.waypoints.size())
+			size_t counter = 0;
+			while (counter < path.waypoints.size())
 			{
-				auto p = _trace.waypoints[frame_counter];
+				auto p = path.waypoints[frame_counter];
 
-				double dx = p.x - loc.x;
-				double dy = p.y - loc.y;
-				abs_error_i = std::sqrt((dx * dx) + (dy * dy));
+				double dx = p.pos.x - loc.pose.position.x;
+				double dy = p.pos.y - loc.pose.position.y;
+				double dz = p.pos.z - loc.pose.position.z;
+				abs_error_i = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
 				if (abs_error_i <= temp_error)
 				{
 					tmp_index = frame_counter;
 					temp_error = abs_error_i;
 				}
 
-				frame_counter = (frame_counter + 1) % _trace.waypoints.size();
+				frame_counter = (frame_counter + 1) % path.waypoints.size();
 				counter++;
 			}
 			return tmp_index;
 		}
 
-		visualization_msgs::msg::MarkerArray MapComponent::get_geofeature_markers()
-		{
-			visualization_msgs::msg::MarkerArray geofeatures;
-
-			if (!std::filesystem::exists(_map_geofeatures))
-				throw std::runtime_error("map geofeatures file does not exist '" + _map_geofeatures + "'");
-
-			std::ifstream fs(_map_geofeatures, std::ios::in);
-			std::string json((std::istreambuf_iterator<char>(fs)), std::istreambuf_iterator<char>());
-			rapidjson::Document d;
-			d.Parse(json.c_str());
-			if (!d.IsObject())
-				throw std::runtime_error("unable to parse geofeatures map file '" + _map_geofeatures + "'");
-
-			visualization_msgs::msg::Marker feature_marker;
-			feature_marker.id = 0;
-			feature_marker.header.stamp = this->get_clock()->now();
-			feature_marker.header.frame_id = "map";
-			feature_marker.lifetime = rclcpp::Duration(0, 0);
-			feature_marker.action = visualization_msgs::msg::Marker::ADD;
-			feature_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-			feature_marker.pose.orientation.w = 1.0;
-			feature_marker.scale.x = 0.25;
-			feature_marker.scale.y = 0.25;
-			feature_marker.color.a = 0.5f;
-			feature_marker.color.r = 66.0f / 255.0f;
-			feature_marker.color.g = 245.0f / 255.0f;
-			feature_marker.color.b = 221.0f / 255.0f;
-
-			rapidjson::Value &features = d["features"];
-			for (int i = 0; i < static_cast<int>(features.Size()); i++)
-			{
-				rapidjson::Value &feature = features[i];
-				rapidjson::Value &coordinates = feature["geometry"]["coordinates"];
-
-				feature_marker.id = i;
-				feature_marker.points.clear();
-				for (size_t j = 0; j < static_cast<int>(coordinates.Size()); j++)
-				{
-					double longitude = coordinates[j][0].GetDouble();
-					double latitude = coordinates[j][1].GetDouble();
-					auto pos = geodesy::Geodesy::get_pos(latitude * M_PI / 180.0,
-														 longitude * M_PI / 180.0);
-					geometry_msgs::msg::Point point;
-					point.x = pos.x();
-					point.y = pos.y();
-					feature_marker.points.push_back(point);
-				}
-
-				if (!feature_marker.points.empty())
-				{
-					geofeatures.markers.push_back(feature_marker);
-				}
-			}
-			fs.close();
-
-			return geofeatures;
-		}
-
-		visualization_msgs::msg::MarkerArray MapComponent::get_virtual_geofeature_markers()
-		{
-			visualization_msgs::msg::MarkerArray virtual_geofeatures;
-
-			if (!std::filesystem::exists(_map_virtual_geofeatures))
-				throw std::runtime_error("map virtual geofeatures file does not exist '" + _map_virtual_geofeatures + "'");
-
-			std::ifstream fs(_map_virtual_geofeatures, std::ios::in);
-			std::string json((std::istreambuf_iterator<char>(fs)), std::istreambuf_iterator<char>());
-			rapidjson::Document d;
-			d.Parse(json.c_str());
-			if (!d.IsObject())
-				throw std::runtime_error("unable to parse virtual geofeatures map file '" + _map_virtual_geofeatures + "'");
-
-			visualization_msgs::msg::Marker feature_marker;
-			feature_marker.id = 0;
-			feature_marker.header.stamp = this->get_clock()->now();
-			feature_marker.header.frame_id = "map";
-			feature_marker.lifetime = rclcpp::Duration(0, 0);
-			feature_marker.action = visualization_msgs::msg::Marker::ADD;
-			feature_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-			feature_marker.pose.orientation.w = 1.0;
-			feature_marker.scale.x = 0.25;
-			feature_marker.scale.y = 0.25;
-			feature_marker.color.a = 0.5f;
-			feature_marker.color.r = 215.0f / 255.0f;
-			feature_marker.color.g = 191.0f / 255.0f;
-			feature_marker.color.b = 69.0f / 255.0f;
-
-			rapidjson::Value &features = d["features"];
-			for (int i = 0; i < static_cast<int>(features.Size()); ++i)
-			{
-				rapidjson::Value &feature = features[i];
-				rapidjson::Value &coordinates = feature["geometry"]["coordinates"];
-
-				feature_marker.id = i;
-				feature_marker.points.clear();
-				for (size_t j = 0; j < static_cast<int>(coordinates.Size()); j++)
-				{
-					double longitude = coordinates[j][0].GetDouble();
-					double latitude = coordinates[j][1].GetDouble();
-					auto pos = geodesy::Geodesy::get_pos(latitude * M_PI / 180.0,
-														 longitude * M_PI / 180.0);
-					geometry_msgs::msg::Point point;
-					point.x = pos.x();
-					point.y = pos.y();
-					feature_marker.points.push_back(point);
-				}
-
-				if (!feature_marker.points.empty())
-				{
-					virtual_geofeatures.markers.push_back(feature_marker);
-				}
-			}
-			fs.close();
-
-			return virtual_geofeatures;
-		}
-
 		void MapComponent::on_localization(const msg::Localization &loc)
 		{
-			std::unique_lock<std::mutex> lock(_mtx);
+			std::lock_guard<std::mutex> lock(_mtx);
+
+			if ((loc.ref_lat != _loc.ref_lat) || (loc.ref_lon != _loc.ref_lon))
+			{
+				_reload_path = true;
+			}
+
 			_loc = loc;
 		}
 

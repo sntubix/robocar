@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_CONTROL_CONTROL_COMPONENT_H
-#define ROBOCAR_CONTROL_CONTROL_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 
@@ -20,7 +19,7 @@ namespace robocar
 		class ControlComponent : public robocar::Component
 		{
 		public:
-			ControlComponent(const robocar::Params &params);
+			ControlComponent(const std::string& name);
 
 			void serve() override;
 
@@ -93,14 +92,14 @@ namespace robocar
 
 			// publishers
 			rclcpp::Publisher<msg::ActCmd>::SharedPtr _pub_act;
-			rclcpp::Publisher<msg::LogEntry>::SharedPtr _pub_log;
+			rclcpp::Publisher<msg::Logging>::SharedPtr _pub_log;
 			rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr _pub_target_marker;
 			// subscribers
 			rclcpp::Subscription<msg::Localization>::SharedPtr _sub_loc;
 			rclcpp::Subscription<msg::Planning>::SharedPtr _sub_planning;
 			rclcpp::Subscription<msg::Vehicle>::SharedPtr _sub_status;
 
-			msg::Trajectory transform(const msg::Trajectory &t, const msg::Localization &loc);
+			nav_msgs::msg::Trajectory transform(const nav_msgs::msg::Trajectory &t, const msg::Localization &loc);
 
 			void on_localization(const msg::Localization &loc);
 			void on_planning(const msg::Planning &planning);
@@ -109,5 +108,3 @@ namespace robocar
 
 	} // namespace control
 } // namespace robocar
-
-#endif // ROBOCAR_CONTROL_CONTROL_COMPONENT_H

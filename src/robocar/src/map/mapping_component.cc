@@ -5,15 +5,19 @@
 
 #include "robocar/map/mapping_component.h"
 
+#include <nlohmann/json.hpp>
+
 namespace robocar
 {
 	namespace map
 	{
 
-		MappingComponent::MappingComponent(const robocar::Params &params) : robocar::Component(params)
+		MappingComponent::MappingComponent(const std::string& name) : robocar::Component(name)
 		{
 			// params
-			_waypoints_interval = params.get("waypoints_interval").to_double();
+			this->declare_parameter("waypoints_interval", 1.0);
+
+			_waypoints_interval = this->get_parameter("waypoints_interval").as_double();
 			if (_waypoints_interval <= 0.0)
 			{
 				throw std::invalid_argument("'waypoints_interval' must be > 0.0");
@@ -26,9 +30,6 @@ namespace robocar
 			_sub_toggle = this->create_subscription<msg::Mapping>("mapping/toggle", 1,
 																  std::bind(&MappingComponent::on_toggle,
 																			this, std::placeholders::_1));
-			_sub_vehicle = this->create_subscription<msg::Vehicle>("vehicle/status", 1,
-																   std::bind(&MappingComponent::on_vehicle,
-																			 this, std::placeholders::_1));
 			_sub_gnss = this->create_subscription<msg::GNSS>("sensors/gnss", 1,
 															 std::bind(&MappingComponent::on_gnss,
 																	   this, std::placeholders::_1));
@@ -50,59 +51,59 @@ namespace robocar
 			_prev_gnss.accel_x = 0.0;
 			_prev_gnss.accel_y = 0.0;
 			_prev_gnss.accel_z = 0.0;
+			_prev_gnss.pos_rms = 0.0;
 			_prev_gnss.sigma_x = 0.0;
 			_prev_gnss.sigma_y = 0.0;
+			_prev_gnss.sigma_z = 0.0;
 		}
 
 		void MappingComponent::serve()
 		{
-			std::unique_lock<std::mutex> lock(_m);
+			std::lock_guard<std::mutex> lock(_mtx);
 			flush_queue();
 		}
 
 		void MappingComponent::flush_queue()
 		{
-			while (!_queue.empty())
-			{
-				auto gnss = std::move(_queue.front());
-				_queue.pop_front();
+    		while (!_queue.empty())
+    		{
+        		auto gnss = std::move(_queue.front());
+        		_queue.pop_front();
 
-				// feature
-				rapidjson::Document feature;
-				feature.SetObject();
-				feature.AddMember("type", "Feature", feature.GetAllocator());
+        		// feature
+        		nlohmann::json feature;
+        		feature["type"] = "Feature";
 
-				// properties
-				rapidjson::Value properties;
-				properties.SetObject();
-				properties.AddMember("name", _counter, feature.GetAllocator());
-				properties.AddMember("latitude", gnss.lat, feature.GetAllocator());
-				properties.AddMember("longitude", gnss.lon, feature.GetAllocator());
-				properties.AddMember("heading", gnss.heading, feature.GetAllocator());
-				properties.AddMember("speed", gnss.velocity, feature.GetAllocator());
-				feature.AddMember("properties", properties, feature.GetAllocator());
+        		// properties
+        		nlohmann::json properties;
+        		properties["name"] = _counter;
+        		properties["latitude"] = gnss.lat;
+        		properties["longitude"] = gnss.lon;
+				properties["altitude"] = gnss.altitude;
+        		properties["heading"] = gnss.heading;
+        		properties["speed"] = gnss.velocity;
+        		feature["properties"] = properties;
 
-				// geometry
-				rapidjson::Value geometry;
-				geometry.SetObject();
-				geometry.AddMember("type", "Point", feature.GetAllocator());
-				// coordinates
-				auto coordinates = rapidjson::Value(rapidjson::kArrayType);
-				coordinates.PushBack(gnss.lon, feature.GetAllocator());
-				coordinates.PushBack(gnss.lat, feature.GetAllocator());
-				geometry.AddMember("coordinates", coordinates, feature.GetAllocator());
-				feature.AddMember("geometry", geometry, feature.GetAllocator());
+        		// geometry
+        		nlohmann::json geometry;
+        		geometry["type"] = "Point";
 
-				// write to file
-				feature.Accept(*_writer);
-				if (_file)
-				{
-					std::fwrite(_buffer->GetString(), sizeof(char), _buffer->GetSize(), _file);
-					std::fwrite(",", sizeof(char), 1, _file);
-				}
-				_buffer->Clear();
-				_counter++;
-			}
+        		// coordinates
+        		nlohmann::json coordinates = nlohmann::json::array();
+        		coordinates.push_back(gnss.lon);
+        		coordinates.push_back(gnss.lat);
+        		geometry["coordinates"] = coordinates;
+        		feature["geometry"] = geometry;
+
+        		// write to file
+        		if (_file)
+        		{
+            		std::string output = feature.dump();
+            		std::fwrite(output.c_str(), sizeof(char), output.size(), _file);
+            		std::fwrite(",", sizeof(char), 1, _file);
+        		}
+        		_counter++;
+    		}
 		}
 
 		double MappingComponent::compute_dist(const msg::GNSS &gnss_a, const msg::GNSS &gnss_b)
@@ -122,19 +123,24 @@ namespace robocar
 		{
 			if ((_mapping) && (!mapping.status))
 			{
-				// flush queue before closing file
-				std::unique_lock<std::mutex> lock(_m);
-				flush_queue();
-				// close file
-				auto str = std::string("]}");
-				if (_counter > 0)
 				{
-					std::fseek(_file, -1 * sizeof(char), SEEK_END);
+					std::lock_guard<std::mutex> lock(_mtx);
+
+					// flush queue before closing file
+					flush_queue();
+
+					// close file
+					auto str = std::string("]}");
+					if (_counter > 0)
+					{
+						std::fseek(_file, -1 * sizeof(char), SEEK_END);
+					}
+					std::fwrite(str.c_str(), sizeof(char), str.size(), _file);
+					std::fclose(_file);
+
+					// stop mapping
+					_mapping = false;
 				}
-				std::fwrite(str.c_str(), sizeof(char), str.size(), _file);
-				std::fclose(_file);
-				_mapping = false;
-				lock.unlock();
 
 				// publish status
 				auto m_status = mapping;
@@ -145,24 +151,24 @@ namespace robocar
 
 			if ((!_mapping) && (mapping.status))
 			{
-				std::unique_lock<std::mutex> lock(_m);
-				// open file
-				_filename = mapping.filename.data;
-				_file = std::fopen(_filename.c_str(), "w");
-				if (!_file)
 				{
-					throw std::runtime_error("unable to save map to '" + _filename + "'");
-				}
+					std::lock_guard<std::mutex> lock(_mtx);
 
-				// init
-				auto str = std::string("{\"type\":\"FeatureCollection\",\"features\":[");
-				std::fwrite(str.c_str(), sizeof(char), str.size(), _file);
-				_buffer.reset(new rapidjson::StringBuffer());
-				_writer.reset(new rapidjson::Writer(*_buffer));
-				_queue.clear();
-				_counter = 0;
-				_mapping = true;
-				lock.unlock();
+					// open file
+					_filename = mapping.filename.data;
+					_file = std::fopen(_filename.c_str(), "w");
+					if (!_file)
+					{
+						throw std::runtime_error("unable to save map to '" + _filename + "'");
+					}
+
+					// init
+					auto str = std::string("{\"type\":\"FeatureCollection\",\"features\":[");
+					std::fwrite(str.c_str(), sizeof(char), str.size(), _file);
+					_queue.clear();
+					_counter = 0;
+					_mapping = true;
+				}
 
 				// publish status
 				auto m_status = mapping;
@@ -172,28 +178,20 @@ namespace robocar
 			}
 		}
 
-		void MappingComponent::on_vehicle(const msg::Vehicle &vehicle)
-		{
-			if ((vehicle.gnss != STATUS_OK) && _mapping)
-			{
-				RCLCPP_ERROR(this->get_logger(), "invalid GNSS status, stopping map recording");
-
-				std::unique_lock<std::mutex> lock(_m);
-				msg::Mapping mapping;
-				mapping.header.stamp = vehicle.header.stamp;
-				mapping.status = false;
-				mapping.filename.data = _filename;
-				_pub_toggle->publish(mapping);
-			}
-		}
-
 		void MappingComponent::on_gnss(const msg::GNSS &gnss)
 		{
 			if (_mapping)
 			{
+				if (gnss.pos_rms > 1.0)
+				{
+					RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+										 "skipping inaccurate GNSS data (pos_rms: %.2f)", gnss.pos_rms);
+					return;
+				}
+
 				if (compute_dist(gnss, _prev_gnss) >= _waypoints_interval)
 				{
-					std::unique_lock<std::mutex> lock(_m);
+					std::lock_guard<std::mutex> lock(_mtx);
 					_queue.push_back(gnss);
 					_prev_gnss = gnss;
 				}

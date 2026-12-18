@@ -1,9 +1,10 @@
 std_msgs/Header header
-float64 x
-float64 y
+float64 ref_lat
+float64 ref_lon
+geometry_msgs/Pose pose
+float64 roll
 float64 pitch
 float64 yaw
 float64 vel
 float64 accel
-float64 sigma_x
-float64 sigma_y
+float64 pos_rms

@@ -5,28 +5,28 @@
 
 #include "robocar/hmi/hmi_component.h"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
+
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
 #include <filesystem>
 
 #include <cv_bridge/cv_bridge.hpp>
-#include <rviz_common/ros_integration/ros_node_abstraction.hpp>
 
 #include <opencv2/opencv.hpp>
 
 using namespace robocar::hmi;
 
-HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, QWidget *parent)
-    : QWidget(parent), robocar::Component(params), _qt_app(qt_app)
+HMIComponent::HMIComponent(const std::string& name, QApplication *qt_app, QWidget *parent)
+    : QWidget(parent), robocar::Component(name), _qt_app(qt_app)
 {
-    // params
-    auto rviz_config = params.get("rviz_config").to_string();
+    auto rviz_config = ament_index_cpp::get_package_share_directory("robocar") + "/robocar.rviz";
     if (!std::filesystem::exists(rviz_config))
     {
         throw std::invalid_argument("invalid rviz configuration file: '" + rviz_config + "'");
     }
-    _vehicle_mesh = "file://" + std::filesystem::canonical(params.get("vehicle_mesh").to_string()).string();
+    _vehicle_mesh = "file://" + std::filesystem::canonical(ament_index_cpp::get_package_share_directory("robocar") + "/low_poly_car.fbx").string();
 
     // init actuation input
     _act_input.header.stamp = this->get_clock()->now();
@@ -60,12 +60,21 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
 
     // rviz publishers
     _pub_vehicle_marker = this->create_publisher<visualization_msgs::msg::Marker>("viz/vehicle/mesh", 1);
-    _pub_camera = this->create_publisher<msg::Image>("viz/perception/camera/objects2d", rclcpp::SensorDataQoS().keep_last(1));
+    _pub_cam_front = image_transport::create_publisher(*this, "viz/perception/camera/objects2d", 1);
 
     // subscribers
     _sub_vehicle = this->create_subscription<msg::Vehicle>("vehicle/status", 1,
                                                            std::bind(&HMIComponent::on_vehicle,
                                                                      this, std::placeholders::_1));
+    _sub_vehicle_status = this->create_subscription<std_msgs::msg::Int32>("robocar_vehicle_component/status", 1,
+                                                                          std::bind(&HMIComponent::on_vehicle_status,
+                                                                                    this, std::placeholders::_1));
+    _sub_loc_status = this->create_subscription<std_msgs::msg::Int32>("robocar_localization_component/status", 1,
+																	  std::bind(&HMIComponent::on_loc_status,
+																				this, std::placeholders::_1));
+	_sub_perception_status = this->create_subscription<std_msgs::msg::Int32>("robocar_perception_component/status", 1,
+																			 std::bind(&HMIComponent::on_perception_status,
+																					   this, std::placeholders::_1));
     _sub_planning = this->create_subscription<msg::Planning>("planning/trajectory", 1,
                                                              std::bind(&HMIComponent::on_planning,
                                                                        this, std::placeholders::_1));
@@ -75,7 +84,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     _sub_act_cmd = this->create_subscription<msg::ActCmd>("actuator/command", 1,
                                                           std::bind(&HMIComponent::on_act_cmd,
                                                                     this, std::placeholders::_1));
-    _sub_loc = this->create_subscription<msg::Localization>("localization/position", 1,
+    _sub_loc = this->create_subscription<msg::Localization>("localization/localization", 1,
                                                             std::bind(&HMIComponent::on_localization,
                                                                       this, std::placeholders::_1));
     _sub_mapping_status = this->create_subscription<msg::Mapping>("mapping/status", 1,
@@ -83,28 +92,29 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
                                                                             this, std::placeholders::_1));
 
     // rviz subscribers
+    rclcpp::SubscriptionOptions sub_options;
+	_cg_cam_front = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     _sub_objects2d = this->create_subscription<msg::Objects2d>("perception/camera/objects2d", 1,
                                                                std::bind(&HMIComponent::on_objects2d,
                                                                          this, std::placeholders::_1));
-    _sub_camera = this->create_subscription<msg::CompressedImage>("sensors/camera_0/compressed",
-                                                                  rclcpp::SensorDataQoS().keep_last(1),
-                                                                  std::bind(&HMIComponent::on_camera,
-                                                                            this, std::placeholders::_1));
+    sub_options.callback_group = _cg_cam_front;
+	_sub_cam_front = image_transport::create_subscription(*this, "sensors/cam_front",
+                                                          std::bind(&HMIComponent::on_cam_front, this, std::placeholders::_1),
+                                                          "raw", rclcpp::SensorDataQoS().keep_last(1), sub_options);
 
     // main window
     this->setWindowTitle("RoboCar");
     this->setLayout(new QVBoxLayout(this));
     this->resize(1800, 900);
-    this->grabKeyboard();
 
     // rviz panel
-    auto node = std::make_shared<rviz_common::ros_integration::RosNodeAbstraction>("rviz");
-    _rviz_panel = new rviz_common::VisualizationFrame(node);
+    _rviz_node = std::make_shared<rviz_common::ros_integration::RosNodeAbstraction>("rviz");
+    _rviz_panel = new rviz_common::VisualizationFrame(_rviz_node);
     this->layout()->addWidget(_rviz_panel);
     _rviz_panel->setApp(_qt_app);
     _rviz_panel->setStyleSheet("background-color: rgb(255, 255, 255)");
     _rviz_panel->setObjectName(QString::fromUtf8("RvizViewer"));
-    _rviz_panel->initialize(node, QString(rviz_config.c_str()));
+    _rviz_panel->initialize(_rviz_node, QString(rviz_config.c_str()));
     _rviz_panel->activateWindow();
     _rviz_panel->lower();
 
@@ -129,7 +139,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     _ad_status->setStyleSheet("font: 14pt; color: rgb(0, 0, 0)");
     _ad_status->setAlignment(Qt::AlignCenter);
     left_status->layout()->addWidget(_ad_status);
-    connect(this, &HMIComponent::vehicle_changed, this, &HMIComponent::on_vehicle_changed);
+    connect(this, &HMIComponent::ad_status_changed, this, &HMIComponent::on_ad_status_changed);
     // mapping status
     _mapping_status = new QLabel("MAPPING", left_status);
     _mapping_status->setStyleSheet("font: 14pt; color: rgb(0, 0, 0)");
@@ -152,8 +162,9 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     vehicle_status_panel->layout()->addWidget(vehicle_status_l);
     // vehicle status value
     _vehicle_status = new QLabel("N/A", vehicle_status_panel);
-    _vehicle_status->setStyleSheet("color: rgb(255, 255, 255)");
+    _vehicle_status->setStyleSheet("color: rgb(175, 175, 175)");
     vehicle_status_panel->layout()->addWidget(_vehicle_status);
+    connect(this, &HMIComponent::vehicle_status_changed, this, &HMIComponent::on_vehicle_status_changed);
 
     // localization status panel
     auto loc_status_panel = new QWidget(right_status);
@@ -165,8 +176,9 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     loc_status_panel->layout()->addWidget(localization_status_l);
     // localization status value
     _localization_status = new QLabel("N/A", loc_status_panel);
-    _localization_status->setStyleSheet("color: rgb(255, 255, 255)");
+    _localization_status->setStyleSheet("color: rgb(175, 175, 175)");
     loc_status_panel->layout()->addWidget(_localization_status);
+    connect(this, &HMIComponent::localization_status_changed, this, &HMIComponent::on_localization_status_changed);
 
     // perception status panel
     auto perception_status_panel = new QWidget(right_status);
@@ -178,8 +190,9 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     perception_status_panel->layout()->addWidget(perception_status_l);
     // perception status value
     _perception_status = new QLabel("N/A", perception_status_panel);
-    _perception_status->setStyleSheet("color: rgb(255, 255, 255)");
+    _perception_status->setStyleSheet("color: rgb(175, 175, 175)");
     perception_status_panel->layout()->addWidget(_perception_status);
+    connect(this, &HMIComponent::perception_status_changed, this, &HMIComponent::on_perception_status_changed);
 
     // info panel
     auto info_panel = new QWidget(dash_panel);
@@ -197,7 +210,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     speed_limit_panel->layout()->addWidget(speed_limit_l);
     // speed limit value
     _speed_limit = new QLabel("N/A", speed_limit_panel);
-    _speed_limit->setStyleSheet("font: 11pt; color: rgb(255, 255, 255)");
+    _speed_limit->setStyleSheet("font: 11pt; color: rgb(175, 175, 175)");
     _speed_limit->setAlignment(Qt::AlignCenter);
     speed_limit_panel->layout()->addWidget(_speed_limit);
 
@@ -208,7 +221,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
 
     // planning
     _planning = new QLabel("N/A", center_panel);
-    _planning->setStyleSheet("font: 18pt; color: rgb(255, 255, 255)");
+    _planning->setStyleSheet("font: 18pt; color: rgb(175, 175, 175)");
     _planning->setAlignment(Qt::AlignCenter);
     center_panel->layout()->addWidget(_planning);
     connect(this, &HMIComponent::planning_changed, this, &HMIComponent::on_planning_changed);
@@ -219,7 +232,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     center_panel->layout()->addWidget(speed_panel);
     // speed value
     _speed = new QLabel("N/A", speed_panel);
-    _speed->setStyleSheet("font: 17pt; color: rgb(255, 255, 255)");
+    _speed->setStyleSheet("font: 17pt; color: rgb(175, 175, 175)");
     _speed->setAlignment(Qt::AlignCenter);
     speed_panel->layout()->addWidget(_speed);
     connect(this, &HMIComponent::localization_changed, this, &HMIComponent::on_localization_changed);
@@ -276,7 +289,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     steering_panel->layout()->addWidget(steering_l);
     // steering value
     _steering = new QLabel("N/A", steering_panel);
-    _steering->setStyleSheet("color: rgb(255, 255, 255)");
+    _steering->setStyleSheet("color: rgb(175, 175, 175)");
     steering_panel->layout()->addWidget(_steering);
 
     // throttle panel
@@ -289,7 +302,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     throttle_panel->layout()->addWidget(throttle_l);
     // throttle value
     _throttle = new QLabel("N/A", throttle_panel);
-    _throttle->setStyleSheet("color: rgb(255, 255, 255)");
+    _throttle->setStyleSheet("color: rgb(175, 175, 175)");
     throttle_panel->layout()->addWidget(_throttle);
 
     // brake panel
@@ -302,7 +315,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     brake_panel->layout()->addWidget(brake_l);
     // brake value
     _brake = new QLabel("N/A", brake_panel);
-    _brake->setStyleSheet("color: rgb(255, 255, 255)");
+    _brake->setStyleSheet("color: rgb(175, 175, 175)");
     brake_panel->layout()->addWidget(_brake);
 
     // override panel
@@ -332,6 +345,7 @@ HMIComponent::HMIComponent(const robocar::Params &params, QApplication *qt_app, 
     // show main window
     this->setStyleSheet("background-color: rgb(30, 30, 30)");
     this->show();
+    this->grabKeyboard();
 }
 
 void HMIComponent::serve()
@@ -340,7 +354,8 @@ void HMIComponent::serve()
     _vehicle_marker.header.stamp = this->get_clock()->now();
     _pub_vehicle_marker->publish(_vehicle_marker);
 
-    std::unique_lock<std::mutex> lock(_m_ai);
+    // publish actuation input
+    std::lock_guard<std::mutex> lock(_m_ai);
     if ((_act_input.mode == ACT_OVERRIDE_PARTIAL) || (_prev_act_mode == ACT_OVERRIDE_PARTIAL))
     {
         _act_input.header.stamp = this->get_clock()->now();
@@ -352,14 +367,27 @@ void HMIComponent::serve()
 void HMIComponent::on_vehicle(const msg::Vehicle &vehicle)
 {
     _ad_engaged = vehicle.ad_engaged;
-    emit vehicle_changed(vehicle.ad_engaged, vehicle.steering_status,
-                         vehicle.throttle_status, vehicle.brake_status,
-                         vehicle.gnss, vehicle.lidar, vehicle.camera);
+    emit ad_status_changed(vehicle.ad_engaged);
+}
+
+void HMIComponent::on_vehicle_status(const std_msgs::msg::Int32 &status)
+{
+    emit vehicle_status_changed(status.data);
+}
+
+void HMIComponent::on_loc_status(const std_msgs::msg::Int32 &status)
+{
+    emit localization_status_changed(status.data);
+}
+
+void HMIComponent::on_perception_status(const std_msgs::msg::Int32 &status)
+{
+    emit perception_status_changed(status.data);
 }
 
 void HMIComponent::on_localization(const msg::Localization &loc)
 {
-    emit localization_changed(loc.x, loc.y, loc.pitch, loc.yaw, loc.vel * 3.6);
+    emit localization_changed(loc.pose.position.x, loc.pose.position.y, loc.pitch, loc.yaw, loc.vel * 3.6);
 }
 
 void HMIComponent::on_planning(const msg::Planning &planning)
@@ -385,42 +413,41 @@ void HMIComponent::on_mapping_status(const msg::Mapping &mapping)
     emit mapping_status_changed(mapping.status);
 }
 
-void HMIComponent::on_vehicle_changed(bool ad_engaged, int steering, int throttle,
-                                      int brake, int gnss, int lidar, int camera)
+void HMIComponent::on_ad_status_changed(bool ad_engaged)
 {
     if (_ad_engaged)
         _ad_status->setStyleSheet("font: 14pt; color: rgb(0, 255, 0)");
     else
         _ad_status->setStyleSheet("font: 14pt; color: rgb(0, 0, 0)");
+}
 
-    // vehicle
-    bool v_error = false;
-    v_error |= (steering == STATUS_ERROR) || (steering == STATUS_TIMEOUT);
-    v_error |= (throttle == STATUS_ERROR) || (throttle == STATUS_TIMEOUT);
-    v_error |= (brake == STATUS_ERROR) || (brake == STATUS_TIMEOUT);
-    if (v_error)
+void HMIComponent::on_vehicle_status_changed(int status)
+{
+    if (status == STATUS_OK)
     {
-        _vehicle_status->setStyleSheet("color: rgb(255, 0, 0)");
-        _vehicle_status->setText("ERROR");
+        _vehicle_status->setStyleSheet("color: rgb(0, 255, 0)");
+        _vehicle_status->setText("OK");
     }
-    else if ((steering == STATUS_WARNING) || (throttle == STATUS_WARNING) || (brake == STATUS_WARNING))
+    else if (status == STATUS_WARNING)
     {
         _vehicle_status->setStyleSheet("color: rgb(255, 127, 0)");
         _vehicle_status->setText("WARN");
     }
     else
     {
-        _vehicle_status->setStyleSheet("color: rgb(0, 255, 0)");
-        _vehicle_status->setText("OK");
+        _vehicle_status->setStyleSheet("color: rgb(255, 0, 0)");
+        _vehicle_status->setText("ERROR");
     }
+}
 
-    // localization
-    if (gnss == STATUS_OK)
+void HMIComponent::on_localization_status_changed(int status)
+{
+    if (status == STATUS_OK)
     {
         _localization_status->setStyleSheet("color: rgb(0, 255, 0)");
         _localization_status->setText("OK");
     }
-    else if (gnss == STATUS_WARNING)
+    else if (status == STATUS_WARNING)
     {
         _localization_status->setStyleSheet("color: rgb(255, 127, 0)");
         _localization_status->setText("WARN");
@@ -430,14 +457,16 @@ void HMIComponent::on_vehicle_changed(bool ad_engaged, int steering, int throttl
         _localization_status->setStyleSheet("color: rgb(255, 0, 0)");
         _localization_status->setText("ERROR");
     }
+}
 
-    // perception
-    if ((lidar == STATUS_OK) && (camera == STATUS_OK))
+void HMIComponent::on_perception_status_changed(int status)
+{
+    if (status == STATUS_OK)
     {
         _perception_status->setStyleSheet("color: rgb(0, 255, 0)");
         _perception_status->setText("OK");
     }
-    else if (((lidar == STATUS_WARNING) && (camera == STATUS_OK)) || ((lidar == STATUS_OK) && (camera == STATUS_WARNING)) || ((lidar == STATUS_WARNING) && (camera == STATUS_WARNING)))
+    else if (status == STATUS_WARNING)
     {
         _perception_status->setStyleSheet("color: rgb(255, 127, 0)");
         _perception_status->setText("WARN");
@@ -562,7 +591,8 @@ void HMIComponent::on_actuation_changed(int mode, double steering, double thrott
 
 void HMIComponent::on_tfl_timer()
 {
-    std::unique_lock<std::mutex> lock(_m_tfl);
+    std::lock_guard<std::mutex> lock(_m_tfl);
+
     _tfl_counter--;
     if (_tfl_counter < 1)
     {
@@ -593,52 +623,94 @@ void HMIComponent::closeEvent(QCloseEvent *event)
         _pub_mapping_toggle->publish(mapping);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    this->msg_robocar("shutdown");
+    // close
     event->accept();
 }
 
 void HMIComponent::on_objects2d(const msg::Objects2d &objects)
 {
-    _m_o.lock();
+    std::lock_guard<std::mutex> lock(_m_o);
     _objects2d = objects;
-    _m_o.unlock();
 }
 
-void HMIComponent::on_camera(const msg::CompressedImage::ConstSharedPtr &image)
+void HMIComponent::on_cam_front(const sensor_msgs::msg::Image::ConstSharedPtr &image)
 {
     // check image
-    if (image->format.empty() || image->data.empty())
+    if (image->data.empty())
     {
         return;
     }
 
-    std::unique_lock<std::mutex> lock(_m_o);
+    // retrieve 2D objects
+    msg::Objects2d objects2d;
+    {
+        std::lock_guard<std::mutex> lock(_m_o);
+        objects2d = _objects2d;
+    }
 
     // convert to cv image
     auto cv_mat = cv_bridge::toCvCopy(*image, sensor_msgs::image_encodings::BGR8);
 
     // draw objects
-    for (auto &obj : _objects2d.objects)
-    {
+    for (auto &obj : objects2d.objects) {
         auto p1 = cv::Point(obj.x1, obj.y1);
         auto p2 = cv::Point(obj.x2, obj.y2);
+        cv::Scalar color;
+        std::string label;
 
-        if (obj.type == OBJ_TFL_GREEN)
-        {
-            cv::rectangle(cv_mat->image, p1, p2, cv::Scalar(0, 255, 0), 2, cv::LINE_8);
+        switch (obj.type) {
+            case OBJ_TFL_NONE:
+                color = cv::Scalar(255, 0, 0); // blue
+                label = "traffic light";
+                break;
+
+            case OBJ_TFL_GREEN:
+                color = cv::Scalar(0, 255, 0); // green
+                label = "green light";
+                break;
+
+            case OBJ_TFL_YELLOW:
+                color = cv::Scalar(0, 255, 255); // yellow
+                label = "yellow light";
+                break;
+
+            case OBJ_TFL_RED:
+                color = cv::Scalar(0, 0, 255); // red
+                label = "red light";
+                break;
+
+            case OBJ_VEHICLE:
+                color = cv::Scalar(255, 0, 0); // blue
+                label = "vehicle";
+                break;
+
+            case OBJ_PEDESTRIAN:
+                color = cv::Scalar(255, 0, 255); // magenta
+                label = "pedestrian";
+                break;
+
+            default:
+                continue;
         }
-        if (obj.type == OBJ_TFL_YELLOW)
-        {
-            cv::rectangle(cv_mat->image, p1, p2, cv::Scalar(0, 255, 255), 2, cv::LINE_8);
-        }
-        if (obj.type == OBJ_TFL_RED)
-        {
-            cv::rectangle(cv_mat->image, p1, p2, cv::Scalar(0, 0, 255), 2, cv::LINE_8);
-        }
-        if (obj.type == OBJ_TFL_NONE)
-        {
-            cv::rectangle(cv_mat->image, p1, p2, cv::Scalar(255, 0, 0), 2, cv::LINE_8);
-        }
+
+        // draw the bounding box
+        cv::rectangle(cv_mat->image, p1, p2, color, 2, cv::LINE_8);
+
+        // create label text
+        const int font = cv::FONT_HERSHEY_SIMPLEX;
+        const double scale = 0.7;
+        const int thickness = 2;
+        int baseline = 0;
+        std::string text = robocar::utils::round_str(obj.conf, 2);
+        cv::Size text_size = cv::getTextSize(text, font, scale, thickness, &baseline);
+
+        // draw label text
+        auto origin = cv::Point(p1.x, p1.y - baseline);
+        cv::rectangle(cv_mat->image, origin,
+                      cv::Point(origin.x + text_size.width, origin.y - text_size.height),
+                      color, cv::FILLED);
+        cv::putText(cv_mat->image, text, cv::Point(p1.x, p1.y - baseline),
+                    font, scale, cv::Scalar(255, 255, 255), thickness);
     }
 
     // convert to ROS msg
@@ -647,5 +719,5 @@ void HMIComponent::on_camera(const msg::CompressedImage::ConstSharedPtr &image)
                                          cv_mat->image);
     auto img = img_bridge.toImageMsg();
 
-    _pub_camera->publish(*img);
+    _pub_cam_front.publish(*img);
 }

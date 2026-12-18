@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_PLANNING_MPPI_MPPI_H
-#define ROBOCAR_PLANNING_MPPI_MPPI_H
+#pragma once
 
 #include <CL/cl.h>
 #include <vector>
@@ -114,5 +113,3 @@ namespace mppi
         float *_costs;
     };
 }
-
-#endif // ROBOCAR_PLANNING_MPPI_MPPI_H

@@ -14,7 +14,3 @@ uint64 brake_stamp
 float64 steering
 float64 velocity
 float64 brake
-
-int32 gnss
-int32 lidar
-int32 camera

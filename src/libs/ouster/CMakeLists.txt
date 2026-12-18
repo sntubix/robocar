@@ -27,7 +27,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
   set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
   if(NOT DEFINED CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 14)
+    set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
   endif()
 
@@ -116,6 +116,7 @@ install(FILES LICENSE
 # ==== Ament Package ====
 find_package(ament_cmake REQUIRED)
 
+ament_export_include_directories(include)
 ament_export_targets(ouster-sdk-targets HAS_LIBRARY_TARGET)
 ament_export_dependencies(Eigen3 CURL)
 ament_export_include_directories(${jsoncpp_INCLUDE_DIRS})

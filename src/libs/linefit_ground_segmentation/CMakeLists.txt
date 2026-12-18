@@ -31,7 +31,8 @@ install(
     INCLUDES DESTINATION include
 )
 
-ament_target_dependencies(${PROJECT_NAME} PCL Eigen3)
+target_link_libraries(${PROJECT_NAME} ${PCL_LIBRARIES} Eigen3::Eigen)
+ament_export_include_directories(include)
 ament_export_targets(${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(PCL Eigen3)
 ament_package()

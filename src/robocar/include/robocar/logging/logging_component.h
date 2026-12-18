@@ -3,10 +3,13 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_LOGGING_LOGGING_COMPONENT_H
-#define ROBOCAR_LOGGING_LOGGING_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
+
+#include <fstream>
+
+#include <nlohmann/json.hpp>
 
 namespace robocar
 {
@@ -16,28 +19,32 @@ namespace robocar
 		class LoggingComponent : public robocar::Component
 		{
 		public:
-			LoggingComponent(const robocar::Params &params);
+			LoggingComponent(const std::string& name);
 			~LoggingComponent();
 
 			void serve() override;
 
 		private:
-			std::FILE *_file;
+			const size_t MAX_FILE_INDEX = 1;
+			const size_t MAX_FILE_SIZE = 5 * 1024 * 1024;
+
 			std::mutex _mtx;
-			std::vector<std::string> _names;
-			std::unordered_map<std::string, double> _values;
+			size_t _file_index = 0;
+			size_t _file_size = 0;
+			std::ofstream _file;
 			std::atomic<bool> _ad_engaged{false};
 
 			// subscribers
-			rclcpp::Subscription<msg::LogEntry>::SharedPtr _sub_entry;
 			rclcpp::Subscription<msg::Vehicle>::SharedPtr _sub_vehicle;
+			rclcpp::Subscription<msg::Localization>::SharedPtr _sub_loc;
+			rclcpp::Subscription<msg::Logging>::SharedPtr _sub_control_log;
 
-			void write_entry(bool flush);
-			void on_entry(const msg::LogEntry &entry);
+			void write_entry(const nlohmann::json& entry);
+
+			void on_log(const msg::Logging &log);
 			void on_vehicle(const msg::Vehicle &vehicle);
+			void on_localization(const msg::Localization &loc);
 		};
 
 	} // namespace logging
 } // namespace robocar
-
-#endif // ROBOCAR_LOGGING_LOGGING_COMPONENT_H

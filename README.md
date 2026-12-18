@@ -6,47 +6,49 @@ RoboCar is a modular, low footprint and easy to deploy autonomous driving softwa
 ### Software and Hardware Overview
 <img src="./robocar_overview.png" width="770"/>
 
+#### Hardware List
+- **LiDAR:** [Ouster OS1-64](https://ouster.com/products/hardware/os1-lidar-sensor), roof-mounted, 360° coverage
+- **Cameras:** surround-view cameras (front, rear, front corners and sides) and a windshield-mounted camera, via V4L2
+- **GNSS:** Trimble receiver, using the GSOF protocol
+- **Drive-by-wire:** CAN interface based on [OSCC](https://github.com/PolySync/oscc)
+- **Compute:** in-vehicle computer running ROS2, with a GPU for `robocar_ai`
+
 ## Get Started
 
 ### Prerequisites
 The provided Dockerfile can be used to get a development environment easily.<br>
-Use `docker build -f docker/Dockerfile -t ubix/robocar .` and then run with `bash docker/run.sh`. If your system supports the `--gpus all` option, run with `bash docker/run.sh --gpu`. Some nodes (e.g `robocar_tfl_detector`) will need a dedicated GPU to work properly.<br>
+Use `docker build -f docker/Dockerfile -t ubix/robocar .` and then run with `bash docker/run.sh`. Some nodes (e.g `robocar_ai`) will need a dedicated GPU to work properly.<br>
 Please note that some specific adjustments might be needed for deployment in a vehicle.
 
 ### Configuration
-Internal RoboCar nodes (components) are configured using a custom [`robocar.json`](./src/robocar/config/robocar.json) file. Below is an example configuration:
+RoboCar parameters are managed through the [`robocar.yaml`](./src/robocar/config/robocar.yaml) file.<br>
+The configuration file is structured around a `/robocar_launch` section and component (ROS2 node) sections. A component section name must match a registered RoboCar component, see [`src/robocar/src/main.cc`](./src/robocar/src/main.cc) for how to register components. The `/robocar_launch` section manages RoboCar's nodes composition via the use of launch groups. When a component is added to a launch group, and the launch group is selected, the component will be loaded at runtime. In the sample configuration file below, if the `launch_group` is set to `group_a`, both `component_a` and `component_b` will be loaded when starting RoboCar.<br>
 
-```json
-{
-  "robocar": {
-    "global": {
-      "launch_group": "default",
-      "param_a": 50,
-      "param_b": "b"
-    },
-    "component_a": {
-      "groups": ["default", "sim"],
-      "param_a": 10,
-      "param_c": 0.25,
-      "other_params": "..."
-    },
-    "component_b": {
-      "groups": ["sim"],
-      "param_d": 0.5,
-      "other_params": "..."
-    },
-    "component_c": {
-      "groups": [],
-      "other_params": "..."
-    }
-  }
-}
+External ROS2 nodes should be added and configured using [`robocar.launch.py`](./src/robocar/launch/robocar.launch.py) while loading can also be conditioned using the  `launch_group` parameter.
+
+```yaml
+/robocar_launch:
+  ros__parameters:
+    group_a: [
+      "component_a",
+      "component_b"
+    ]
+    group_b: [
+      "component_a"
+    ]
+
+/robocar_component_a:
+  ros__parameters:
+    param_a: 10
+    param_b: 0.25
+    other_params: "..."
+
+/robocar_component_b:
+  ros__parameters:
+    param_a: 0.75
+    param_b: 40
+    other_params: "..."
 ```
-
-The configuration file is structured around components (ROS2 nodes) sections and a global parameters section. The component section name must match a registered RoboCar component, see [`src/robocar/src/main.cc`](./src/robocar/src/main.cc) for how to register components. A component section contains parameters and a mandatory `"groups"` option which sets the launch groups a component belongs to. Parameters defined in the `"global"` section can be overridden in a component section, see `"param_a"` in the above example.<br>
-The launch group to use must be specified in the `"global"` section under the `"launch_group"` option, in the above example, only `component_a` will be loaded whereas if launch group `"sim"` is used, both `component_a` and `component_b` are loaded.
-
-External ROS2 nodes should be added and configured using [`robocar.launch.py`](./src/robocar/launch/robocar.launch.py).
 
 ### Build
 * Debug : `bash scripts/build.sh debug`.<br>
@@ -54,10 +56,15 @@ External ROS2 nodes should be added and configured using [`robocar.launch.py`](.
 
 ### Run
 First, source using `source install/setup.sh`.<br>
-RoboCar can be run using ROS2 launch : `ros2 launch robocar robocar.launch.py`.
+RoboCar can be run using ROS2 launch : `ros2 launch robocar robocar.launch.py launch_group:=sim`. The `launch_group` parameter can be set to any value matching a defined launch group in [`robocar.yaml`](./src/robocar/config/robocar.yaml).
 
 Once RoboCar is running, pressing `SHIFT` will toggle autonomous driving (AD) mode, other basic commands can be found in the [`hmi_component`](./src/robocar/include/robocar/hmi/hmi_component.h).
 Safety checks are implemented in the [`vehicle_component`](./src/robocar/src/vehicle/vehicle_component.cc) and they can prevent AD mode from engaging, refer to parameters and implementation to disable these checks.
+
+> **Note:** To use the [`tod_component`](./src/robocar/include/robocar/tod/tod_component.h), you need to generate `robocar.crt` and `robocar.key` in the root directory of the project using `openssl`, for example:
+> ```bash
+> openssl req -x509 -newkey rsa:4096 -nodes -keyout robocar.key -out robocar.crt -days 365 -subj "/CN=localhost"
+> ```
 
 ## Citation
 If you find RoboCar useful or relevant for your research, please cite our paper:

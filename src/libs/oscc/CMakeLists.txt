@@ -43,5 +43,6 @@ install(
     INCLUDES DESTINATION include
 )
 
+ament_export_include_directories(include)
 ament_export_targets(${SHARED_LIB} HAS_LIBRARY_TARGET)
 ament_package()

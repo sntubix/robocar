@@ -1,0 +1,275 @@
+/robocar_launch:
+  ros__parameters:
+    default: [
+      "robocar_planning_component",
+      "robocar_control_component",
+      "robocar_perception_component",
+      "robocar_vehicle_component",
+      "robocar_tod_component",
+      "robocar_localization_component",
+      "robocar_map_component",
+      "robocar_mapping_component",
+      "robocar_hmi_component",
+      "robocar_actuator_component",
+      "robocar_camera_component",
+      "robocar_gsof_component",
+      "robocar_ouster_component",
+      "robocar_logging_component"
+    ]
+    sim: [
+      "robocar_planning_component",
+      "robocar_control_component",
+      "robocar_vehicle_component",
+      "robocar_tod_component",
+      "robocar_localization_component",
+      "robocar_map_component",
+      "robocar_hmi_component",
+      "robocar_sim_vehicle_component",
+      "robocar_sim_objects_component",
+      "robocar_logging_component"
+    ]
+    ai: [
+      "robocar_control_component",
+      "robocar_vehicle_component",
+      "robocar_tod_component",
+      "robocar_routing_component",
+      "robocar_localization_component",
+      "robocar_camera_component",
+      "robocar_gsof_component",
+      "robocar_logging_component"
+    ]
+
+/**:
+  ros__parameters:
+    period: 40
+    cl_platform_id: 0
+    map: "src/robocar/maps/kirchberg.geojson"
+    target_speed: 35.0
+    vehicle_length: 4.14
+    vehicle_width: 1.8
+    vehicle_height: 1.593
+    wheel_base: 2.57
+    rss_min_dist: 8.0
+    rss_reaction_time: 0.3
+    rss_max_accel: 2.5
+    rss_min_brake: 1.5
+    rss_max_brake: 9.0
+
+robocar_tod_component:
+  ros__parameters:
+    period: 40
+    speed_limiter_threshold: 0.95
+    speed_limiter_smoothing: 0.75
+    max_steering: 0.57
+    max_throttle: 0.6
+    max_brake: 0.5
+    stream_width: 1280
+    stream_height: 720
+    stream_framerate: 30
+    stream_bitrate: 3000
+    stream_bitrate_min: 500
+    stream_codec: "av1"
+
+robocar_camera_component:
+  ros__parameters:
+    cam_front_id: 0
+    cam_front_width: 1280
+    cam_front_height: 720
+    cam_front_flip: false
+    cam_cabin_id: -2
+    cam_cabin_width: 640
+    cam_cabin_height: 360
+    cam_cabin_flip: false
+
+robocar_perception_component:
+  ros__parameters:
+    lidar_timeout: 500
+    camera_timeout: 500
+    roi_min_x: 2.0
+    roi_max_x: 55.0
+    roi_min_y: -10.0
+    roi_max_y: 10.0
+    roi_min_z: 0.3
+    roi_max_z: 3.0
+    mesh_size: 2.0
+    mesh_overlap: 0.1
+    leaf_size: 0.05
+    ec_tolerance: 0.45
+    ec_min_size: 4
+    ec_max_size: 2500
+    use_obb: false
+    obj_min_height: 0.1
+    cam_f_x: 910.0
+    cam_f_y: 910.0
+    cam_s: 0.0
+    cam_c_x: 640.0
+    cam_c_y: 360.0
+    cam_tf_x: 0.0
+    cam_tf_y: 0.0
+    cam_tf_z: 0.0
+
+robocar_planning_component:
+  ros__parameters:
+    margin_up: 0.30
+    margin_down: 0.25
+    objects_window: 12
+    obdv_window: 20
+    local_size: 256
+    multiplier: 10
+    N: 18
+    delta: 0.25
+    lambda: 100.0
+    sigma_s: 0.03
+    sigma_a: 0.85
+    max_steering: 0.55
+    max_steering_rate: 0.14
+    max_accel: 1.1
+    min_accel: -1.5
+    diverge_threshold: 1.0
+    diverge_left: 0.5
+    diverge_right: 0.5
+    stop_velocity: 1.5
+
+robocar_control_component:
+  ros__parameters:
+    minimum_distance: 6.5
+    target_time: 1.5
+    curvature_theta: 0.14
+    steering_kp: 0.7
+    max_steering_kp: 5.4
+    max_steering: 0.57
+    slope_factor: 3.7
+    velocity_kp_a: 0.4
+    velocity_kp_b: 0.29
+    velocity_ki_a: 0.002
+    velocity_ki_b: 0.011
+    velocity_ki_window: 40
+    velocity_kd_a: 0.02
+    velocity_kd_b: 0.04
+    safe_dist_kp: 0.14
+    safe_dist_ki: 0.004
+    safe_dist_ki_window: 40
+    safe_dist_kd: 0.02
+    smooth_brake: 0.32
+    smooth_brake_min_dist: 12.0
+    smooth_brake_duration: 2000
+    th_filter_coef: 0.9
+    th_filter_duration: 700
+    stop_velocity: 2.0
+    max_throttle: 0.6
+    max_brake: 0.5
+
+robocar_localization_component:
+  ros__parameters:
+    gnss_timeout: 500
+    gnss_uncertainty: 0.5
+
+robocar_routing_component:
+  ros__parameters:
+    period: 500
+    osrm_port: 6000
+    dest_lat: 49.594112
+    dest_lon: 6.147677
+
+robocar_map_component:
+  ros__parameters:
+    waypoints_length: 15
+    waypoints_interdistance: 0.3
+    waypoints_interdistance_max: 15.0
+    waypoints_delta: 0.5
+    x_overlap_offset: 55.0
+
+robocar_mapping_component:
+  ros__parameters:
+    period: 500
+    waypoints_interval: 1.0
+
+robocar_vehicle_component:
+  ros__parameters:
+    period: 25
+    can_steering_timeout: 500
+    can_speed_timeout: -500
+    can_brake_timeout: -500
+    input_timeout: 750
+    act_smoothing: 0.33
+    act_threshold: 0.01
+    steering_safety_speed: 0.4
+    steering_safety_window: 5
+    steering_safety_coef: 0.021
+
+robocar_actuator_component:
+  ros__parameters:
+    period: 10
+    can_dev: "can0"
+    steering_ratio: 15.7
+    steering_speed: 0.356
+
+robocar_gsof_component:
+  ros__parameters:
+    period: 10
+    host: "192.168.1.101"
+    port: 28001
+    leap_seconds: 18
+
+robocar_ouster_component:
+  ros__parameters:
+    period: 10
+    src_ip: "192.168.1.102"
+    dest_ip: "192.168.1.100"
+    lidar_port: 7502
+    imu_port: 7503
+    tf_x: 1.31
+    tf_y: -0.01
+    tf_z: 1.53
+    tf_theta: -1.5
+
+robocar_logging_component:
+  ros__parameters:
+    period: 1000
+
+robocar_sim_vehicle_component:
+  ros__parameters:
+    period: 10
+    ref_lat: 49.629727
+    ref_lon: 6.157786
+    gravity: 9.81
+    rolling_resistance: 0.02
+    drag: 0.00029
+    max_steering: 0.57
+    max_steering_speed: 0.356
+    steering_kp: 0.8
+    min_accel: -9.2
+    max_accel: 2.52
+    init_x: 0.0
+    init_y: 0.0
+    init_yaw: 0.2
+
+robocar_sim_objects_component:
+  ros__parameters:
+    follow_enable: true
+    follow_dim_x: 4.2
+    follow_dim_y: 2.0
+    follow_dim_z: 1.5
+    follow_speed: 10.0
+    follow_accel: 2.0
+    follow_max_dist: 100.0
+    follow_drive_period: 15.0
+    follow_brake_period: 9.0
+    close_enable: false
+    close_dim_x: 4.2
+    close_dim_y: 2.0
+    close_dim_z: 1.5
+    close_offset_x: 14.0
+    close_offset_y: 4.0
+    close_speed: 8.5
+    close_accel: 2.0
+    close_max_dist: 100.0
+    close_wait_period: 10.0
+    close_drive_period: 10.0
+    static_enable: false
+    static_dim_x: 4.2
+    static_dim_y: 2.0
+    static_dim_z: 1.5
+    static_x: 0.0
+    static_y: -0.5
+    static_max_dist: 100.0

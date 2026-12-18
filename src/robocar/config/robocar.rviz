@@ -45,30 +45,6 @@ Visualization Manager:
       Plane Cell Count: 10
       Reference Frame: <Fixed Frame>
       Value: false
-    - Class: rviz_default_plugins/MarkerArray
-      Enabled: false
-      Name: geofeatures
-      Namespaces:
-        {}
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /viz/map/geofeatures
-      Value: false
-    - Class: rviz_default_plugins/MarkerArray
-      Enabled: false
-      Name: v_geofeatures
-      Namespaces:
-        {}
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /viz/map/virtual_geofeatures
-      Value: false
     - Class: rviz_default_plugins/Marker
       Enabled: true
       Name: vehicle_mesh
@@ -84,7 +60,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/Marker
       Enabled: true
-      Name: trace
+      Name: path
       Namespaces:
         "": true
       Topic:
@@ -93,7 +69,20 @@ Visualization Manager:
         Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /viz/map/trace
+        Value: /viz/map/route
+      Value: true
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: path
+      Namespaces:
+        "": true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /viz/map/path
       Value: true
     - Class: rviz_default_plugins/Marker
       Enabled: true
@@ -156,7 +145,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.009999999776482582
+      Size (m): 0.03
       Style: Flat Squares
       Topic:
         Depth: 1
@@ -212,7 +201,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /viz/perception/lidar/objects3d
+        Value: /viz/perception/objects
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
@@ -244,7 +233,7 @@ Visualization Manager:
   Global Options:
     Background Color: 48; 48; 48
     Fixed Frame: vehicle
-    Frame Rate: 30
+    Frame Rate: 60
   Name: root
   Tools:
     - Class: rviz_default_plugins/Interact

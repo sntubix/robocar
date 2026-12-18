@@ -4,5 +4,11 @@ install/
 log/
 *__pycache__/
 rospack_cache_*
-log*.csv
 scripts/local/
+robocar_log.csv
+robocar_log*.ndjson
+*.pbf
+*.osrm*
+*.crt
+*.key
+src/robocar_tod/

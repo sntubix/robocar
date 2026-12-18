@@ -1,7 +1,7 @@
 std_msgs/Header header
 int32 type
-Vector3d ground_center
-Vector3d direction
-Vector3d dims
-Vector3d velocity
-Vector3d[] points
+geometry_msgs/Vector3 ground_center
+geometry_msgs/Vector3 direction
+geometry_msgs/Vector3 dims
+geometry_msgs/Vector3[] points
+float64 velocity

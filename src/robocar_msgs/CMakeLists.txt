@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.28)
 project(robocar_msgs)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD 17)
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 
 rosidl_generate_interfaces(
     ${PROJECT_NAME}
@@ -15,7 +17,7 @@ rosidl_generate_interfaces(
     "msg/AdToggle.msg"
     "msg/GNSS.msg"
     "msg/Localization.msg"
-    "msg/LogEntry.msg"
+    "msg/Logging.msg"
     "msg/Mapping.msg"
     "msg/MapWaypoint.msg"
     "msg/Object2d.msg"
@@ -26,11 +28,12 @@ rosidl_generate_interfaces(
     "msg/Planning.msg"
     "msg/TargetSpeed.msg"
     "msg/TrafficLight.msg"
-    "msg/Trajectory.msg"
-    "msg/Vector3d.msg"
     "msg/Vehicle.msg"
-    "msg/Waypoint.msg"
-    DEPENDENCIES builtin_interfaces std_msgs
+    DEPENDENCIES
+        builtin_interfaces
+        std_msgs
+        geometry_msgs
+        nav_msgs
 )
 
 ament_package()

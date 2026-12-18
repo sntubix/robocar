@@ -4,105 +4,107 @@
  */
 
 #include "robocar/logging/logging_component.h"
+#include "robocar/core/geodesy.h"
 
 namespace robocar
 {
 	namespace logging
 	{
 
-		LoggingComponent::LoggingComponent(const robocar::Params &params) : robocar::Component(params)
+		LoggingComponent::LoggingComponent(const std::string& name) : robocar::Component(name)
 		{
-			// params
-			auto names = params.get("value_names").to_string();
-			std::string str = "";
-			for (int i = 0; i < names.size(); i++)
-			{
-				if (names[i] == ',')
-				{
-					_names.push_back(str);
-					_values.insert({str, 0.0});
-					str = "";
-				}
-				else
-				{
-					str.push_back(names[i]);
-					if (i == (names.size() - 1))
-						_names.push_back(str);
-					_values.insert({str, 0.0});
-				}
-			}
-			int queue_size = params.get("queue_size").to_int();
-			if (queue_size <= 0)
-			{
-				throw std::invalid_argument("'queue_size' must be > 0");
-			}
-
-			// create log file
-			_file = std::fopen("robocar_log.csv", "w");
-			if (_file == NULL)
-				throw std::runtime_error("unable to create log file");
-			names = "timestamp,ad_engaged";
-			for (auto &name : _names)
-			{
-				names = names + "," + name;
-			}
-			names = names + "\n";
-			std::fwrite(names.c_str(), sizeof(char), names.size(), _file);
-			std::fflush(_file);
-
 			// subscribers
-			_sub_entry = this->create_subscription<msg::LogEntry>("logging/entry", queue_size,
-																  std::bind(&LoggingComponent::on_entry,
-																			this, std::placeholders::_1));
 			_sub_vehicle = this->create_subscription<msg::Vehicle>("vehicle/status", 1,
 																   std::bind(&LoggingComponent::on_vehicle,
 																			 this, std::placeholders::_1));
+			_sub_loc = this->create_subscription<msg::Localization>("localization/localization", 1,
+																	std::bind(&LoggingComponent::on_localization,
+																			  this, std::placeholders::_1));
+			_sub_control_log = this->create_subscription<msg::Logging>("control/logging", 1,
+																	   std::bind(&LoggingComponent::on_log,
+																				 this, std::placeholders::_1));
 		}
 
 		LoggingComponent::~LoggingComponent()
 		{
-			std::fclose(_file);
+			std::lock_guard<std::mutex> lock(_mtx);
+			_file.flush();
+			_file.close();
+		}
+
+		void LoggingComponent::write_entry(const nlohmann::json& entry)
+		{
+			std::string entry_str = entry.dump() + "\n";
+
+        	{
+				std::lock_guard<std::mutex> lock(_mtx);
+
+				// check file size
+				if ((_file_size + entry_str.size()) > MAX_FILE_SIZE)
+    			{
+					if (_file.is_open())
+					{
+						_file.close();
+					}
+
+					_file_index++;
+					if (_file_index > MAX_FILE_INDEX)
+					{
+						_file_index = 0;
+					}
+    			}
+
+				// open file
+				if (!_file.is_open())
+				{
+					_file.open("robocar_log." + std::to_string(_file_index) + ".ndjson", std::ios::trunc);
+					_file_size = 0;
+				}
+
+				// write to file
+				_file << entry_str;
+				_file_size += entry_str.size();
+			}
 		}
 
 		void LoggingComponent::serve()
 		{
-			if (_ad_engaged)
-			{
-				write_entry(false);
-			}
+			std::lock_guard<std::mutex> lock(_mtx);
+			_file.flush();
 		}
 
-		void LoggingComponent::write_entry(bool flush)
+		void LoggingComponent::on_log(const msg::Logging &log)
 		{
-			std::unique_lock<std::mutex> lock(_mtx);
-
-			std::string str = std::to_string(robocar::Time::now().ms()) + "," + std::to_string(_ad_engaged);
-			for (auto &name : _names)
+			if (!_ad_engaged)
 			{
-				str = str + "," + std::to_string(_values[name]);
-			}
-			str = str + "\n";
-
-			std::fwrite(str.c_str(), sizeof(char), str.size(), _file);
-			if (flush)
-			{
-				std::fflush(_file);
-			}
-		}
-
-		void LoggingComponent::on_entry(const msg::LogEntry &entry)
-		{
-			std::unique_lock<std::mutex> lock(_mtx);
-
-			if (entry.name.size() != entry.value.size())
-			{
-				throw std::runtime_error("invalid log entry");
+				return;
 			}
 
-			for (int i = 0; i < entry.name.size(); i++)
+			if (log.name.size() != log.value.size())
 			{
-				_values[entry.name[i].data] = entry.value[i];
+				RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "invalid log, name and value sizes do not match");
+				return;
 			}
+
+			nlohmann::json json_entry;
+
+			// add timestamp
+			json_entry["timestamp"] = robocar::utils::ros_to_unix_ms_time(log.header.stamp);
+
+			// add values
+			for (size_t i = 0; i < log.name.size(); i++)
+			{
+				if (log.name[i].data == "")
+				{
+					RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "invalid log, name cannot be empty");
+					continue;
+				}
+
+				json_entry[log.name[i].data] = log.value[i];
+			}
+
+			// write entry
+			write_entry(json_entry);
 		}
 
 		void LoggingComponent::on_vehicle(const msg::Vehicle &vehicle)
@@ -110,12 +112,37 @@ namespace robocar
 			if (_ad_engaged && !vehicle.ad_engaged)
 			{
 				_ad_engaged = vehicle.ad_engaged;
-				write_entry(true);
+				{
+					// flush
+					std::lock_guard<std::mutex> lock(_mtx);
+					_file.flush();
+				}
 			}
 			else
 			{
 				_ad_engaged = vehicle.ad_engaged;
 			}
+		}
+
+		void LoggingComponent::on_localization(const msg::Localization &loc)
+		{
+			if (!_ad_engaged)
+			{
+				return;
+			}
+
+			nlohmann::json json_entry;
+
+			// add timestamp
+			json_entry["timestamp"] = robocar::utils::ros_to_unix_ms_time(loc.header.stamp);
+
+			// add values
+			auto coord = robocar::geodesy::get_coord(loc.pose.position.x, loc.pose.position.y, loc.ref_lat, loc.ref_lon);
+			json_entry["lat"] = coord.lat();
+			json_entry["lon"] = coord.lon();
+
+        	// write entry
+			write_entry(json_entry);
 		}
 
 	} // namespace logging

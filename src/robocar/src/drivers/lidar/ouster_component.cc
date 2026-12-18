@@ -29,37 +29,46 @@ bool OusterComponent::connect_sensor()
     return true;
 }
 
-OusterComponent::OusterComponent(const robocar::Params &params) : robocar::Component(params)
+OusterComponent::OusterComponent(const std::string& name) : robocar::Component(name)
 {
     // params
-    _src_ip = params.get("src_ip").to_string();
+    this->declare_parameter("src_ip", "192.168.1.102");
+    this->declare_parameter("dest_ip", "192.168.1.100");
+    this->declare_parameter("lidar_port", 7502);
+    this->declare_parameter("imu_port", 7503);
+    this->declare_parameter("tf_x", 1.31);
+    this->declare_parameter("tf_y", -0.01);
+    this->declare_parameter("tf_z", 1.53);
+    this->declare_parameter("tf_theta", -1.5);
+
+    _src_ip = this->get_parameter("src_ip").as_string();
     if (_src_ip.empty())
     {
         throw std::invalid_argument("invalid 'src_ip'");
     }
-    _dest_ip = params.get("dest_ip").to_string();
+    _dest_ip = this->get_parameter("dest_ip").as_string();
     if (_dest_ip.empty())
     {
         throw std::invalid_argument("invalid 'dest_ip'");
     }
-    _lidar_port = params.get("lidar_port").to_int();
+    _lidar_port = this->get_parameter("lidar_port").as_int();
     if (_lidar_port < 0)
     {
         throw std::invalid_argument("'lidar_port' must be >= 0");
     }
-    _imu_port = params.get("imu_port").to_int();
+    _imu_port = this->get_parameter("imu_port").as_int();
     if (_imu_port < 0)
     {
         throw std::invalid_argument("'imu_port' must be >= 0");
     }
-    double theta = params.get("tf_theta").to_double() * M_PI / 180.0;
-    _tf << cos(theta), -sin(theta), 0.0, params.get("tf_x").to_double(),
-        sin(theta), cos(theta), 0.0, params.get("tf_y").to_double(),
-        0.0, 0.0, 1.0, params.get("tf_z").to_double(),
+    double theta = this->get_parameter("tf_theta").as_double() * M_PI / 180.0;
+    _tf << cos(theta), -sin(theta), 0.0, this->get_parameter("tf_x").as_double(),
+        sin(theta), cos(theta), 0.0, this->get_parameter("tf_y").as_double(),
+        0.0, 0.0, 1.0, this->get_parameter("tf_z").as_double(),
         0.0, 0.0, 0.0, 1.0;
 
     // publisher
-    _pub_pc = this->create_publisher<msg::PointCloud>("sensors/lidar/points",
+    _pub_pc = this->create_publisher<sensor_msgs::msg::PointCloud2>("sensors/lidar/points",
                                                       rclcpp::SensorDataQoS().keep_last(1));
 
     // connect to lidar
@@ -87,7 +96,7 @@ void OusterComponent::serve()
                                _os_info.format.udp_profile_lidar);
         auto xyz_lut = ouster::make_xyz_lut(_os_info);
 
-        while (this->is_active())
+        while (this->keep_running())
         {
             // wait until sensor data is available
             ouster::sensor::client_state st = ouster::sensor::poll_client(*_os_client);
@@ -145,7 +154,7 @@ void OusterComponent::serve()
                         // init cloud
                         auto cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZI>>();
                         cloud->resize(scan.w * scan.h);
-                        cloud->header.stamp = robocar::Time::now().us();
+                        cloud->header.stamp = robocar::utils::ros_to_unix_us_time(this->get_clock()->now());
 
                         // add points
                         for (auto i = 0; i < scan.h; i++)
@@ -169,7 +178,7 @@ void OusterComponent::serve()
                         cloud->header.frame_id = "vehicle";
                         if (cloud->size() > 0)
                         {
-                            msg::PointCloud pc_msg;
+                            sensor_msgs::msg::PointCloud2 pc_msg;
                             pcl::toROSMsg(*cloud, pc_msg);
                             _pub_pc->publish(pc_msg);
                         }

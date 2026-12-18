@@ -3,10 +3,11 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_DRIVERS_CAMERA_CAMERA_COMPONENT_H
-#define ROBOCAR_DRIVERS_CAMERA_CAMERA_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
+
+#include <image_transport/image_transport.hpp>
 
 #include <opencv2/opencv.hpp>
 
@@ -15,32 +16,33 @@ namespace robocar::drivers::camera
 	class CameraComponent : public robocar::Component
 	{
 	public:
-		CameraComponent(const robocar::Params &params);
+		CameraComponent(const std::string& name);
 
 		void serve() override;
 
 	private:
 		// params
-		int _cam_0_id = 0;
-		int _cam_0_width = 1920;
-		int _cam_0_height = 1080;
-		bool _cam_0_flip = false;
-		int _cam_1_id = 1;
-		int _cam_1_width = 1920;
-		int _cam_1_height = 1080;
-		bool _cam_1_flip = false;
+		int _cam_front_id = 0;
+		int _cam_front_width = 1920;
+		int _cam_front_height = 1080;
+		bool _cam_front_flip = false;
+		int _cam_cabin_id = 1;
+		int _cam_cabin_width = 1920;
+		int _cam_cabin_height = 1080;
+		bool _cam_cabin_flip = false;
 
-		cv::VideoCapture _cam_0;
-		cv::VideoCapture _cam_1;
-		cv::Mat _cam_0_mat;
-		cv::Mat _cam_1_mat;
+		cv::VideoCapture _cam_front;
+		cv::VideoCapture _cam_cabin;
+
+		std::mutex _mtx;
+		rclcpp::Time _cam_front_stamp;
+		rclcpp::Time _cam_cabin_stamp;
 
 		// publishers
-		rclcpp::Publisher<msg::Image>::SharedPtr _pub_cam_0;
-		rclcpp::Publisher<msg::CompressedImage>::SharedPtr _pub_cam_0_c;
-		rclcpp::Publisher<msg::Image>::SharedPtr _pub_cam_1;
-		rclcpp::Publisher<msg::CompressedImage>::SharedPtr _pub_cam_1_c;
+		image_transport::Publisher _pub_cam_front;
+		image_transport::Publisher _pub_cam_cabin;
+
+		bool open(cv::VideoCapture& cap, int id, int width, int height);
+		void capture();
 	};
 }
-
-#endif // ROBOCAR_DRIVERS_CAMERA_CAMERA_COMPONENT_H

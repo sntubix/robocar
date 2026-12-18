@@ -10,38 +10,68 @@ namespace robocar
     namespace simulation
     {
 
-        SimObjectsComponent::SimObjectsComponent(const robocar::Params &params) : robocar::Component(params)
+        SimObjectsComponent::SimObjectsComponent(const std::string& name) : robocar::Component(name)
         {
             // params
-            bool follow_enable = params.get("follow_enable").to_bool();
-            double follow_dim_x = params.get("follow_dim_x").to_double();
-            double follow_dim_y = params.get("follow_dim_y").to_double();
-            double follow_dim_z = params.get("follow_dim_z").to_double();
-            double follow_speed = params.get("follow_speed").to_double();
-            double follow_accel = params.get("follow_accel").to_double();
-            double follow_max_dist = params.get("follow_max_dist").to_double();
-            uint64_t follow_drive_period = params.get("follow_drive_period").to_double();
-            uint64_t follow_brake_period = params.get("follow_brake_period").to_double();
+            this->declare_parameter("follow_enable", true);
+            this->declare_parameter("follow_dim_x", 4.2);
+            this->declare_parameter("follow_dim_y", 2.0);
+            this->declare_parameter("follow_dim_z", 1.5);
+            this->declare_parameter("follow_speed", 10.0);
+            this->declare_parameter("follow_accel", 2.0);
+            this->declare_parameter("follow_max_dist", 100.0);
+            this->declare_parameter("follow_drive_period", 15.0);
+            this->declare_parameter("follow_brake_period", 9.0);
 
-            bool close_enable = params.get("close_enable").to_bool();
-            double close_dim_x = params.get("close_dim_x").to_double();
-            double close_dim_y = params.get("close_dim_y").to_double();
-            double close_dim_z = params.get("close_dim_z").to_double();
-            double close_offset_x = params.get("close_offset_x").to_double();
-            double close_offset_y = params.get("close_offset_y").to_double();
-            double close_speed = params.get("close_speed").to_double();
-            double close_accel = params.get("close_accel").to_double();
-            double close_max_dist = params.get("close_max_dist").to_double();
-            uint64_t close_wait_period = params.get("close_wait_period").to_double();
-            uint64_t close_drive_period = params.get("close_drive_period").to_double();
+            this->declare_parameter("close_enable", false);
+            this->declare_parameter("close_dim_x", 4.2);
+            this->declare_parameter("close_dim_y", 2.0);
+            this->declare_parameter("close_dim_z", 1.5);
+            this->declare_parameter("close_offset_x", 14.0);
+            this->declare_parameter("close_offset_y", 4.0);
+            this->declare_parameter("close_speed", 8.5);
+            this->declare_parameter("close_accel", 2.0);
+            this->declare_parameter("close_max_dist", 100.0);
+            this->declare_parameter("close_wait_period", 10.0);
+            this->declare_parameter("close_drive_period", 10.0);
 
-            bool static_enable = params.get("static_enable").to_bool();
-            double static_dim_x = params.get("static_dim_x").to_double();
-            double static_dim_y = params.get("static_dim_y").to_double();
-            double static_dim_z = params.get("static_dim_z").to_double();
-            double static_x = params.get("static_x").to_double();
-            double static_y = params.get("static_y").to_double();
-            double static_max_dist = params.get("static_max_dist").to_double();
+            this->declare_parameter("static_enable", false);
+            this->declare_parameter("static_dim_x", 4.2);
+            this->declare_parameter("static_dim_y", 2.0);
+            this->declare_parameter("static_dim_z", 1.5);
+            this->declare_parameter("static_x", 0.0);
+            this->declare_parameter("static_y", -0.5);
+            this->declare_parameter("static_max_dist", 100.0);
+
+            bool follow_enable = this->get_parameter("follow_enable").as_bool();
+            double follow_dim_x = this->get_parameter("follow_dim_x").as_double();
+            double follow_dim_y = this->get_parameter("follow_dim_y").as_double();
+            double follow_dim_z = this->get_parameter("follow_dim_z").as_double();
+            double follow_speed = this->get_parameter("follow_speed").as_double();
+            double follow_accel = this->get_parameter("follow_accel").as_double();
+            double follow_max_dist = this->get_parameter("follow_max_dist").as_double();
+            uint64_t follow_drive_period = this->get_parameter("follow_drive_period").as_double();
+            uint64_t follow_brake_period = this->get_parameter("follow_brake_period").as_double();
+
+            bool close_enable = this->get_parameter("close_enable").as_bool();
+            double close_dim_x = this->get_parameter("close_dim_x").as_double();
+            double close_dim_y = this->get_parameter("close_dim_y").as_double();
+            double close_dim_z = this->get_parameter("close_dim_z").as_double();
+            double close_offset_x = this->get_parameter("close_offset_x").as_double();
+            double close_offset_y = this->get_parameter("close_offset_y").as_double();
+            double close_speed = this->get_parameter("close_speed").as_double();
+            double close_accel = this->get_parameter("close_accel").as_double();
+            double close_max_dist = this->get_parameter("close_max_dist").as_double();
+            uint64_t close_wait_period = this->get_parameter("close_wait_period").as_double();
+            uint64_t close_drive_period = this->get_parameter("close_drive_period").as_double();
+
+            bool static_enable = this->get_parameter("static_enable").as_bool();
+            double static_dim_x = this->get_parameter("static_dim_x").as_double();
+            double static_dim_y = this->get_parameter("static_dim_y").as_double();
+            double static_dim_z = this->get_parameter("static_dim_z").as_double();
+            double static_x = this->get_parameter("static_x").as_double();
+            double static_y = this->get_parameter("static_y").as_double();
+            double static_max_dist = this->get_parameter("static_max_dist").as_double();
 
             // init object agents
             if (follow_enable)
@@ -66,11 +96,11 @@ namespace robocar
                                         static_x, static_y, static_max_dist)});
             }
 
-            // publisher
-            _pub_objects = this->create_publisher<msg::Objects3d>("perception/lidar/objects3d", 1);
-            _pub_objects_markers = this->create_publisher<visualization_msgs::msg::MarkerArray>("viz/perception/lidar/objects3d", 2);
+            // publishers
+            _pub_objects = this->create_publisher<msg::Objects3d>("perception/objects", 1);
+            _pub_objects_markers = this->create_publisher<visualization_msgs::msg::MarkerArray>("viz/perception/objects", 2);
             // subscribers
-            _sub_loc = this->create_subscription<msg::Localization>("localization/position", 1,
+            _sub_loc = this->create_subscription<msg::Localization>("localization/localization", 1,
                                                                     std::bind(&SimObjectsComponent::on_localization,
                                                                               this, std::placeholders::_1));
             _sub_waypoints = this->create_subscription<msg::Path>("map/waypoints", 1,
@@ -82,7 +112,7 @@ namespace robocar
         {
             std::unique_lock<std::mutex> lock(_mtx);
 
-            uint64_t now = robocar::Time::now().ms();
+            uint64_t now = robocar::utils::ros_to_unix_ms_time(this->get_clock()->now());
             double dt = (now - _prev_time) / 1000.0;
             _prev_time = now;
 
@@ -116,16 +146,16 @@ namespace robocar
                 sin_theta = sin(_loc.yaw);
 
                 // ground center
-                double gc_x = cos_theta * object.ground_center.x + sin_theta * object.ground_center.y - cos_theta * _loc.x - sin_theta * _loc.y;
-                double gc_y = -sin_theta * object.ground_center.x + cos_theta * object.ground_center.y + sin_theta * _loc.x - cos_theta * _loc.y;
+                double gc_x = cos_theta * object.ground_center.x + sin_theta * object.ground_center.y - cos_theta * _loc.pose.position.x - sin_theta * _loc.pose.position.y;
+                double gc_y = -sin_theta * object.ground_center.x + cos_theta * object.ground_center.y + sin_theta * _loc.pose.position.x - cos_theta * _loc.pose.position.y;
                 object.ground_center.x = gc_x;
                 object.ground_center.y = gc_y;
 
                 // bbox points
-                for (msg::Vector3d &point : object.points)
+                for (geometry_msgs::msg::Vector3 &point : object.points)
                 {
-                    double x = cos_theta * point.x + sin_theta * point.y - cos_theta * _loc.x - sin_theta * _loc.y;
-                    double y = -sin_theta * point.x + cos_theta * point.y + sin_theta * _loc.x - cos_theta * _loc.y;
+                    double x = cos_theta * point.x + sin_theta * point.y - cos_theta * _loc.pose.position.x - sin_theta * _loc.pose.position.y;
+                    double y = -sin_theta * point.x + cos_theta * point.y + sin_theta * _loc.pose.position.x - cos_theta * _loc.pose.position.y;
                     point.x = x;
                     point.y = y;
                 }
@@ -280,16 +310,14 @@ namespace robocar
 
         void SimObjectsComponent::on_localization(const msg::Localization &loc)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _loc = loc;
-            _mtx.unlock();
         }
 
         void SimObjectsComponent::on_waypoints(const msg::Path &waypoints)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _waypoints = waypoints;
-            _mtx.unlock();
         }
 
     } // namespace simulation

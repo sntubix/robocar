@@ -3,10 +3,15 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_HMI_HMI_COMPONENT_H
-#define ROBOCAR_HMI_HMI_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
+
+#include <rviz_common/visualization_frame.hpp>
+#include <rviz_common/ros_integration/ros_node_abstraction.hpp>
+
+#include <image_transport/image_transport.hpp>
+#include <visualization_msgs/msg/marker.hpp>
 
 #include <QApplication>
 #include <QWidget>
@@ -15,22 +20,21 @@
 #include <QInputDialog>
 #include <QTimer>
 
-#include <rviz_common/visualization_frame.hpp>
-#include <visualization_msgs/msg/marker.hpp>
-
 namespace robocar::hmi
 {
     class HMIComponent : public QWidget, public robocar::Component
     {
         Q_OBJECT
     public:
-        explicit HMIComponent(const robocar::Params &params, QApplication *qt_app, QWidget *parent = 0);
+        explicit HMIComponent(const std::string& name, QApplication *qt_app, QWidget *parent = 0);
 
         void serve() override;
 
     signals:
-        void vehicle_changed(bool ad_engaged, int steering, int throttle,
-                             int brake, int gnss, int lidar, int camera);
+        void ad_status_changed(bool ad_engaged);
+        void vehicle_status_changed(int status);
+        void localization_status_changed(int status);
+        void perception_status_changed(int status);
         void mapping_status_changed(bool mapping);
         void localization_changed(double x, double y, double pitch, double yaw, double speed);
         void planning_changed(int state, double target_speed, int obstacle_type);
@@ -38,8 +42,10 @@ namespace robocar::hmi
         void actuation_changed(int mode, double steering, double throttle, double brake);
 
     public slots:
-        void on_vehicle_changed(bool ad_engaged, int steering, int throttle,
-                                int brake, int gnss, int lidar, int camera);
+        void on_ad_status_changed(bool ad_engaged);
+        void on_vehicle_status_changed(int status);
+        void on_localization_status_changed(int status);
+        void on_perception_status_changed(int status);
         void on_mapping_status_changed(bool mapping);
         void on_localization_changed(double x, double y, double pitch, double yaw, double speed);
         void on_planning_changed(int state, double target_speed, int obstacle_type);
@@ -68,6 +74,7 @@ namespace robocar::hmi
 
         QApplication *_qt_app;
         // rviz panel
+        std::shared_ptr<rviz_common::ros_integration::RosNodeAbstraction> _rviz_node;
         rviz_common::VisualizationFrame *_rviz_panel;
         // status panel
         QLabel *_ad_status;
@@ -98,20 +105,27 @@ namespace robocar::hmi
         rclcpp::Publisher<msg::Mapping>::SharedPtr _pub_mapping_toggle;
         // rviz publishers
         rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr _pub_vehicle_marker;
-        rclcpp::Publisher<msg::Image>::SharedPtr _pub_camera;
+        image_transport::Publisher _pub_cam_front;
 
         // subscribers
         rclcpp::Subscription<msg::Vehicle>::SharedPtr _sub_vehicle;
+        rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr _sub_vehicle_status;
+        rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr _sub_loc_status;
+		rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr _sub_perception_status;
         rclcpp::Subscription<msg::Localization>::SharedPtr _sub_loc;
         rclcpp::Subscription<msg::Planning>::SharedPtr _sub_planning;
         rclcpp::Subscription<msg::Object3d>::SharedPtr _sub_tfl;
         rclcpp::Subscription<msg::ActCmd>::SharedPtr _sub_act_cmd;
         rclcpp::Subscription<msg::Mapping>::SharedPtr _sub_mapping_status;
         // rviz subscribers
+        rclcpp::CallbackGroup::SharedPtr _cg_cam_front;
         rclcpp::Subscription<msg::Objects2d>::SharedPtr _sub_objects2d;
-        rclcpp::Subscription<msg::CompressedImage>::SharedPtr _sub_camera;
+        image_transport::Subscriber _sub_cam_front;
 
         void on_vehicle(const msg::Vehicle &vehicle);
+        void on_vehicle_status(const std_msgs::msg::Int32 &status);
+        void on_loc_status(const std_msgs::msg::Int32 &status);
+		void on_perception_status(const std_msgs::msg::Int32 &status);
         void on_localization(const msg::Localization &loc);
         void on_planning(const msg::Planning &planning);
         void on_traffic_light(const msg::Object3d &tfl);
@@ -120,7 +134,7 @@ namespace robocar::hmi
         void on_tfl_timer();
         // rviz callbacks
         void on_objects2d(const msg::Objects2d &objects);
-        void on_camera(const msg::CompressedImage::ConstSharedPtr &image);
+        void on_cam_front(const sensor_msgs::msg::Image::ConstSharedPtr &image);
 
         void keyPressEvent(QKeyEvent *event) override
         {
@@ -286,5 +300,3 @@ namespace robocar::hmi
         void closeEvent(QCloseEvent *event) override;
     };
 }
-
-#endif // ROBOCAR_HMI_HMI_COMPONENT_H

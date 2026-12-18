@@ -395,7 +395,7 @@ oscc_result_t oscc_disable_steering(void) {
 
 //pthread_mutex_t __oscc_m_ = PTHREAD_MUTEX_INITIALIZER;
 
-void oscc_update_status() {
+void oscc_update_status(int signum) {
 	sig_handler = 1;
 	int saved_errno = errno;
 

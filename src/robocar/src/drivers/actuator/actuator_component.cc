@@ -7,12 +7,17 @@
 
 extern "C"
 {
-#include "oscc/oscc.h"
-#include "oscc/vehicles/kia_soul_ev.h"
+	#include "oscc/oscc.h"
+	#include "oscc/vehicles/kia_soul_ev.h"
 }
 
 namespace robocar::drivers::actuator
 {
+	inline uint64_t get_unix_time_ms()
+	{
+		using namespace std::chrono;
+		return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+	}
 
 	static std::atomic<uint64_t> _steering_status_stamp{0};
 	static std::atomic<uint64_t> _throttle_status_stamp{0};
@@ -85,24 +90,24 @@ namespace robocar::drivers::actuator
 	static void steering_callback(oscc_steering_report_s *report)
 	{
 		_steering_enabled = report->enabled;
-		_steering_status_stamp = robocar::Time::now().ms();
+		_steering_status_stamp = get_unix_time_ms();
 	}
 
 	static void throttle_callback(oscc_throttle_report_s *report)
 	{
 		_throttle_enabled = report->enabled;
-		_throttle_status_stamp = robocar::Time::now().ms();
+		_throttle_status_stamp = get_unix_time_ms();
 	}
 
 	static void brake_callback(oscc_brake_report_s *report)
 	{
 		_brake_enabled = report->enabled;
-		_brake_status_stamp = robocar::Time::now().ms();
+		_brake_status_stamp = get_unix_time_ms();
 	}
 
 	static void fault_callback(oscc_fault_report_s *report)
 	{
-		_fault_stamp = robocar::Time::now().ms();
+		_fault_stamp = get_unix_time_ms();
 		_fault_steering = false;
 		_fault_throttle = false;
 		_fault_brake = false;
@@ -123,7 +128,7 @@ namespace robocar::drivers::actuator
 
 	static void obd_callback(struct can_frame *frame)
 	{
-		auto now = robocar::Time::now().ms();
+		auto now = get_unix_time_ms();
 		switch (frame->can_id)
 		{
 		case KIA_SOUL_OBD_STEERING_WHEEL_ANGLE_CAN_ID:
@@ -153,20 +158,24 @@ namespace robocar::drivers::actuator
 		}
 	}
 
-	ActuatorComponent::ActuatorComponent(const robocar::Params &params) : robocar::Component(params)
+	ActuatorComponent::ActuatorComponent(const std::string& name) : robocar::Component(name)
 	{
 		// params
-		_can_dev = params.get("can_dev").to_string();
+		this->declare_parameter("can_dev", "can0");
+		this->declare_parameter("steering_ratio", 15.7);
+		this->declare_parameter("steering_speed", 0.356);
+
+		_can_dev = this->get_parameter("can_dev").as_string();
 		if (_can_dev.empty())
 		{
 			throw std::invalid_argument("invalid 'can_dev'");
 		}
-		_steering_ratio = params.get("steering_ratio").to_double();
+		_steering_ratio = this->get_parameter("steering_ratio").as_double();
 		if (_steering_ratio <= 0.0)
 		{
 			throw std::invalid_argument("'steering_ratio' must be > 0.0");
 		}
-		_steering_speed = (params.get("steering_speed").to_double() * _steering_ratio) * 180.0 / M_PI;
+		_steering_speed = (this->get_parameter("steering_speed").as_double() * _steering_ratio) * 180.0 / M_PI;
 		if (_steering_speed <= 0.0)
 		{
 			throw std::invalid_argument("'steering_speed' must be > 0.0");
@@ -187,12 +196,17 @@ namespace robocar::drivers::actuator
 		// publisher
 		_pub_act_status = this->create_publisher<msg::ActStatus>("actuator/status", 1);
 		// subscribers
+		rclcpp::SubscriptionOptions sub_options;
+		_cg_act_toggle = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+		_cg_act_cmd = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+		sub_options.callback_group = _cg_act_toggle;
 		_sub_act_toggle = this->create_subscription<msg::ActToggle>("actuator/toggle", 1,
 																	std::bind(&ActuatorComponent::on_act_toggle,
-																			  this, std::placeholders::_1));
+																			  this, std::placeholders::_1), sub_options);
+		sub_options.callback_group = _cg_act_cmd;
 		_sub_act_cmd = this->create_subscription<msg::ActCmd>("actuator/command", 1,
 															  std::bind(&ActuatorComponent::on_act_cmd,
-																		this, std::placeholders::_1));
+																		this, std::placeholders::_1), sub_options);
 	}
 
 	ActuatorComponent::~ActuatorComponent()
@@ -203,7 +217,7 @@ namespace robocar::drivers::actuator
 
 	void ActuatorComponent::serve()
 	{
-		auto now = robocar::Time::now().ms();
+		auto now = robocar::utils::ros_to_unix_ms_time(this->get_clock()->now());
 		bool fault_recent = (now - _fault_stamp) < 500;
 
 		msg::ActStatus status;

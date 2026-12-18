@@ -59,7 +59,8 @@ oscc_result_t oscc_disable_steering(
 oscc_result_t oscc_disable_throttle(
     void );
 
-void oscc_update_status( );
+void oscc_update_status(
+    int signum );
 
 
 #endif /* _OSCC_INTERNAL_H */

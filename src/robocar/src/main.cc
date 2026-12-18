@@ -7,49 +7,61 @@
 #include "robocar/drivers/actuator/actuator_component.h"
 #include "robocar/drivers/camera/camera_component.h"
 #include "robocar/drivers/gnss/gsof_component.h"
-#include "robocar/drivers/joystick/joystick_component.h"
 #include "robocar/drivers/lidar/ouster_component.h"
 #include "robocar/tod/tod_component.h"
 #include "robocar/vehicle/vehicle_component.h"
 #include "robocar/control/control_component.h"
 #include "robocar/localization/localization_component.h"
+#include "robocar/map/routing_component.h"
 #include "robocar/map/map_component.h"
 #include "robocar/map/mapping_component.h"
-#include "robocar/perception/lidar_perception_component.h"
+#include "robocar/perception/perception_component.h"
 #include "robocar/planning/planning_component.h"
 #include "robocar/hmi/hmi_component.h"
 #include "robocar/logging/logging_component.h"
 #include "robocar/simulation/sim_vehicle_component.h"
 #include "robocar/simulation/sim_objects_component.h"
 
-// TODO health status for each component
-
 int main(int argc, char **argv)
 {
+	rclcpp::init(argc, argv);
+	auto robocar = robocar::RoboCar();
+
+	// check offscreen launch
+	const auto launch_nodes = robocar.get_launch_nodes();
+	if (std::find(launch_nodes.begin(), launch_nodes.end(), "robocar_hmi_component") == launch_nodes.end())
+	{
+		qputenv("QT_QPA_PLATFORM", "offscreen");
+	}
+
 	auto qt_app = QApplication(argc, argv);
 
-	auto robocar = robocar::RoboCar();
-	robocar.register_component<robocar::drivers::actuator::ActuatorComponent>("actuator_component");
-	robocar.register_component<robocar::drivers::camera::CameraComponent>("camera_component");
-	robocar.register_component<robocar::drivers::gnss::GsofComponent>("gsof_component");
-	robocar.register_component<robocar::drivers::joystick::JoystickComponent>("joystick_component");
-	robocar.register_component<robocar::drivers::lidar::OusterComponent>("ouster_component");
-	robocar.register_component<robocar::tod::TODComponent>("tod_component");
-	robocar.register_component<robocar::vehicle::VehicleComponent>("vehicle_component");
-	robocar.register_component<robocar::control::ControlComponent>("control_component");
-	robocar.register_component<robocar::localization::LocalizationComponent>("localization_component");
-	robocar.register_component<robocar::map::MapComponent>("map_component");
-	robocar.register_component<robocar::map::MappingComponent>("mapping_component");
-	robocar.register_component<robocar::perception::LidarPerceptionComponent>("lidar_perception_component");
-	robocar.register_component<robocar::planning::PlanningComponent>("planning_component");
-	robocar.register_component<robocar::hmi::HMIComponent>("hmi_component", &qt_app);
-	robocar.register_component<robocar::logging::LoggingComponent>("logging_component");
-	robocar.register_component<robocar::simulation::SimVehicleComponent>("sim_vehicle_component");
-	robocar.register_component<robocar::simulation::SimObjectsComponent>("sim_objects_component");
+	robocar.register_component<robocar::drivers::actuator::ActuatorComponent>("robocar_actuator_component");
+	robocar.register_component<robocar::drivers::camera::CameraComponent>("robocar_camera_component");
+	robocar.register_component<robocar::drivers::gnss::GsofComponent>("robocar_gsof_component");
+	robocar.register_component<robocar::drivers::lidar::OusterComponent>("robocar_ouster_component");
+	robocar.register_component<robocar::tod::TODComponent>("robocar_tod_component");
+	robocar.register_component<robocar::vehicle::VehicleComponent>("robocar_vehicle_component");
+	robocar.register_component<robocar::control::ControlComponent>("robocar_control_component");
+	robocar.register_component<robocar::localization::LocalizationComponent>("robocar_localization_component");
+	robocar.register_component<robocar::map::RoutingComponent>("robocar_routing_component");
+	robocar.register_component<robocar::map::MapComponent>("robocar_map_component");
+	robocar.register_component<robocar::map::MappingComponent>("robocar_mapping_component");
+	robocar.register_component<robocar::perception::PerceptionComponent>("robocar_perception_component");
+	robocar.register_component<robocar::planning::PlanningComponent>("robocar_planning_component");
+	robocar.register_component<robocar::hmi::HMIComponent>("robocar_hmi_component", &qt_app);
+	robocar.register_component<robocar::logging::LoggingComponent>("robocar_logging_component");
+	robocar.register_component<robocar::simulation::SimVehicleComponent>("robocar_sim_vehicle_component");
+	robocar.register_component<robocar::simulation::SimObjectsComponent>("robocar_sim_objects_component");
 
-	robocar.init(argc, argv);
-	robocar.spin();
+	rclcpp::on_shutdown([&qt_app, &robocar]() {
+		robocar.stop();
+		qt_app.quit();
+	});
+
+	robocar.spin(false);
 	auto qt_res = qt_app.exec();
-	robocar.wait_for_shutdown();
-	return 0;
+
+	rclcpp::shutdown();
+	return qt_res;
 }

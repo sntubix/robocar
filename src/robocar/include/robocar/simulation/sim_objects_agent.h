@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_SIMULATION_SIM_OBJECTS_AGENT_H
-#define ROBOCAR_SIMULATION_SIM_OBJECTS_AGENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 
@@ -96,5 +95,3 @@ namespace robocar
 
 	} // namespace simulation
 } // namespace robocar
-
-#endif // ROBOCAR_SIMULATION_SIM_OBJECTS_AGENT_H

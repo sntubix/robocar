@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_DRIVERS_LIDAR_OUSTER_COMPONENT_H
-#define ROBOCAR_DRIVERS_LIDAR_OUSTER_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 
@@ -20,7 +19,7 @@ namespace robocar::drivers::lidar
 	class OusterComponent : public robocar::Component
 	{
 	public:
-		OusterComponent(const robocar::Params &params);
+		OusterComponent(const std::string& name);
 
 		void serve() override;
 
@@ -41,10 +40,8 @@ namespace robocar::drivers::lidar
 		ouster::sensor::sensor_info _os_info;
 
 		// publisher
-		rclcpp::Publisher<msg::PointCloud>::SharedPtr _pub_pc;
+		rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr _pub_pc;
 
 		bool connect_sensor();
 	};
 }
-
-#endif // ROBOCAR_DRIVERS_LIDAR_OUSTER_COMPONENT_H

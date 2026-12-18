@@ -3,12 +3,11 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_SIMULATION_SIM_VEHICLE_COMPONENT_H
-#define ROBOCAR_SIMULATION_SIM_VEHICLE_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 
-#include <tf2_ros/transform_broadcaster.h>
+#include <tf2_ros/transform_broadcaster.hpp>
 
 namespace robocar
 {
@@ -18,7 +17,7 @@ namespace robocar
 		class SimVehicleComponent : public robocar::Component
 		{
 		public:
-			SimVehicleComponent(const robocar::Params &params);
+			SimVehicleComponent(const std::string& name);
 
 			void serve() override;
 
@@ -55,10 +54,8 @@ namespace robocar
 
 			// publishers
 			rclcpp::Publisher<msg::ActStatus>::SharedPtr _pub_act_status;
-			rclcpp::Publisher<msg::Localization>::SharedPtr _pub_loc;
 			rclcpp::Publisher<msg::GNSS>::SharedPtr _pub_gnss;
-			rclcpp::Publisher<msg::PointCloud>::SharedPtr _pub_pc;
-			rclcpp::Publisher<msg::CompressedImage>::SharedPtr _pub_cam;
+			rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr _pub_perception_status;
 			// subscribers
 			rclcpp::Subscription<msg::ActToggle>::SharedPtr _sub_act_toggle;
 			rclcpp::Subscription<msg::ActCmd>::SharedPtr _sub_act_cmd;
@@ -69,5 +66,3 @@ namespace robocar
 
 	} // namespace simulation
 } // namespace robocar
-
-#endif // ROBOCAR_SIMULATION_SIM_VEHICLE_COMPONENT_H

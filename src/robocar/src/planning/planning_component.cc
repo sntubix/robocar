@@ -5,6 +5,11 @@
 
 #include "robocar/planning/planning_component.h"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
+
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include <tf2/utils.hpp>
+
 using namespace robocar::utils;
 
 namespace robocar
@@ -12,35 +17,71 @@ namespace robocar
     namespace planning
     {
 
-        PlanningComponent::PlanningComponent(const robocar::Params &params) : robocar::Component(params)
+        PlanningComponent::PlanningComponent(const std::string& name) : robocar::Component(name)
         {
             // params
-            _target_velocity = params.get("target_speed").to_double() / 3.6;
+            this->declare_parameter("target_speed", 35.0);
+            this->declare_parameter("vehicle_length", 4.14);
+            this->declare_parameter("vehicle_width", 1.8);
+            this->declare_parameter("vehicle_height", 1.593);
+            this->declare_parameter("wheel_base", 2.57);
+            this->declare_parameter("margin_up", 0.30);
+            this->declare_parameter("margin_down", 0.25);
+            this->declare_parameter("objects_window", 15);
+            this->declare_parameter("obdv_window", 20);
+            this->declare_parameter("rss_min_dist", 8.0);
+            this->declare_parameter("rss_reaction_time", 0.3);
+            this->declare_parameter("rss_max_accel", 2.5);
+            this->declare_parameter("rss_min_brake", 1.5);
+            this->declare_parameter("rss_max_brake", 9.0);
+            this->declare_parameter("cl_platform_id", 0);
+            this->declare_parameter("local_size", 256);
+            this->declare_parameter("multiplier", 10);
+            this->declare_parameter("N", 18);
+            this->declare_parameter("delta", 0.25);
+            this->declare_parameter("lambda", 100.0);
+            this->declare_parameter("sigma_s", 0.03);
+            this->declare_parameter("sigma_a", 0.85);
+            this->declare_parameter("max_steering", 0.55);
+            this->declare_parameter("max_steering_rate", 0.14);
+            this->declare_parameter("max_accel", 1.1);
+            this->declare_parameter("min_accel", -1.5);
+            this->declare_parameter("diverge_threshold", 1.0);
+            this->declare_parameter("diverge_left", 0.5);
+            this->declare_parameter("diverge_right", 0.5);
+            this->declare_parameter("stop_velocity", 1.5);
+
+            _target_velocity = this->get_parameter("target_speed").as_double() / 3.6;
             if (_target_velocity <= 0.0)
             {
                 throw std::invalid_argument("'target_speed' must be > 0.0");
             }
-            _vehicle_length = params.get("vehicle_length").to_double();
+            _vehicle_length = this->get_parameter("vehicle_length").as_double();
             if (_vehicle_length <= 0.0)
             {
                 throw std::invalid_argument("'vehicle_length' must be > 0.0");
             }
-            _vehicle_width = params.get("vehicle_width").to_double();
+            _vehicle_width = this->get_parameter("vehicle_width").as_double();
             if (_vehicle_width <= 0.0)
             {
                 throw std::invalid_argument("'vehicle_width' must be > 0.0");
             }
-            _wheel_base = params.get("wheel_base").to_double();
+            _vehicle_height = this->get_parameter("vehicle_height").as_double();
+            if (_vehicle_height <= 0.0)
+            {
+                throw std::invalid_argument("'vehicle_height' must be > 0.0");
+            }
+            _wheel_base = this->get_parameter("wheel_base").as_double();
             if (_wheel_base <= 0.0)
             {
                 throw std::invalid_argument("'wheel_base' must be > 0.0");
             }
-            _margin_up = params.get("margin_up").to_double();
+            _margin_up = this->get_parameter("margin_up").as_double();
             if (_margin_up <= 0.0)
             {
                 throw std::invalid_argument("'margin_up' must be > 0.0");
             }
-            _margin_down = params.get("margin_down").to_double();
+            _margin_down = this->get_parameter("margin_down").as_double();
             if (_margin_down <= 0.0)
             {
                 throw std::invalid_argument("'margin_down' must be > 0.0");
@@ -49,13 +90,13 @@ namespace robocar
             {
                 throw std::invalid_argument("'margin_up' must be greater than 'margin_down'");
             }
-            _objects_window_size = params.get("objects_window").to_int();
+            _objects_window_size = this->get_parameter("objects_window").as_int();
             if (_objects_window_size <= 0)
             {
                 throw std::invalid_argument("'objects_window' must be > 0");
             }
             _objects_window.resize(_objects_window_size);
-            _obdv_window = params.get("obdv_window").to_int();
+            _obdv_window = this->get_parameter("obdv_window").as_int();
             if (_obdv_window <= 0)
             {
                 throw std::invalid_argument("'obdv_window' must be > 0");
@@ -64,37 +105,37 @@ namespace robocar
             {
                 _prev_obdv.push_back(0.0);
             }
-            _max_accel = params.get("max_accel").to_double();
+            _max_accel = this->get_parameter("max_accel").as_double();
             if (_max_accel <= 0.0)
             {
                 throw std::invalid_argument("'max_accel' must be > 0.0");
             }
-            _min_accel = params.get("min_accel").to_double();
+            _min_accel = this->get_parameter("min_accel").as_double();
             if (_min_accel >= 0.0)
             {
                 throw std::invalid_argument("'min_accel' must be < 0.0");
             }
-            _rss_min_dist = params.get("rss_min_dist").to_double();
+            _rss_min_dist = this->get_parameter("rss_min_dist").as_double();
             if (_rss_min_dist <= 0.0)
             {
                 throw std::invalid_argument("'rss_min_dist' must be > 0.0");
             }
-            _rss_reaction_time = params.get("rss_reaction_time").to_double();
+            _rss_reaction_time = this->get_parameter("rss_reaction_time").as_double();
             if (_rss_reaction_time <= 0.0)
             {
                 throw std::invalid_argument("'rss_reaction_time' must be > 0.0");
             }
-            _rss_max_accel = params.get("rss_max_accel").to_double();
+            _rss_max_accel = this->get_parameter("rss_max_accel").as_double();
             if (_rss_max_accel <= 0.0)
             {
                 throw std::invalid_argument("'rss_max_accel' must be > 0.0");
             }
-            _rss_min_brake = params.get("rss_min_brake").to_double();
+            _rss_min_brake = this->get_parameter("rss_min_brake").as_double();
             if (_rss_min_brake <= 0.0)
             {
                 throw std::invalid_argument("'rss_min_brake' must be > 0.0");
             }
-            _rss_max_brake = params.get("rss_max_brake").to_double();
+            _rss_max_brake = this->get_parameter("rss_max_brake").as_double();
             if (_rss_max_brake <= 0.0)
             {
                 throw std::invalid_argument("'rss_max_brake' must be > 0.0");
@@ -102,29 +143,29 @@ namespace robocar
 
             // init MPPI
             mppi::Params mppi_params;
-            mppi_params.cl_file = params.get("cl_file").to_string();
-            mppi_params.cl_platform_id = params.get("cl_platform_id").to_int();
-            mppi_params.local_size = params.get("local_size").to_int();
-            mppi_params.multiplier = params.get("multiplier").to_int();
-            mppi_params.N = params.get("N").to_int();
-            mppi_params.delta = params.get("delta").to_double();
-            mppi_params.lambda = params.get("lambda").to_double();
-            mppi_params.sigma_s = params.get("sigma_s").to_double();
-            mppi_params.sigma_a = params.get("sigma_a").to_double();
+            mppi_params.cl_file = ament_index_cpp::get_package_share_directory("robocar") + "/mppi.cl";
+            mppi_params.cl_platform_id = this->get_parameter("cl_platform_id").as_int();
+            mppi_params.local_size = this->get_parameter("local_size").as_int();
+            mppi_params.multiplier = this->get_parameter("multiplier").as_int();
+            mppi_params.N = this->get_parameter("N").as_int();
+            mppi_params.delta = this->get_parameter("delta").as_double();
+            mppi_params.lambda = this->get_parameter("lambda").as_double();
+            mppi_params.sigma_s = this->get_parameter("sigma_s").as_double();
+            mppi_params.sigma_a = this->get_parameter("sigma_a").as_double();
             mppi_params.wheel_base = _wheel_base;
-            mppi_params.max_steering = params.get("max_steering").to_double();
-            mppi_params.max_steering_rate = params.get("max_steering_rate").to_double();
+            mppi_params.max_steering = this->get_parameter("max_steering").as_double();
+            mppi_params.max_steering_rate = this->get_parameter("max_steering_rate").as_double();
             mppi_params.max_accel = _max_accel;
             mppi_params.min_accel = _min_accel;
-            mppi_params.diverge_threshold = params.get("diverge_threshold").to_double();
-            mppi_params.diverge_left = params.get("diverge_left").to_double();
-            mppi_params.diverge_right = params.get("diverge_right").to_double();
-            mppi_params.rss_min_dist = params.get("rss_min_dist").to_double();
-            mppi_params.rss_reaction_time = params.get("rss_reaction_time").to_double();
-            mppi_params.rss_max_accel = params.get("rss_max_accel").to_double();
-            mppi_params.rss_min_brake = params.get("rss_min_brake").to_double();
-            mppi_params.rss_max_brake = params.get("rss_max_brake").to_double();
-            mppi_params.stop_velocity = params.get("stop_velocity").to_double();
+            mppi_params.diverge_threshold = this->get_parameter("diverge_threshold").as_double();
+            mppi_params.diverge_left = this->get_parameter("diverge_left").as_double();
+            mppi_params.diverge_right = this->get_parameter("diverge_right").as_double();
+            mppi_params.rss_min_dist = this->get_parameter("rss_min_dist").as_double();
+            mppi_params.rss_reaction_time = this->get_parameter("rss_reaction_time").as_double();
+            mppi_params.rss_max_accel = this->get_parameter("rss_max_accel").as_double();
+            mppi_params.rss_min_brake = this->get_parameter("rss_min_brake").as_double();
+            mppi_params.rss_max_brake = this->get_parameter("rss_max_brake").as_double();
+            mppi_params.stop_velocity = this->get_parameter("stop_velocity").as_double();
             _mppi.reset(new mppi::MPPI(mppi_params));
 
             _prev_planning.header.stamp = rclcpp::Time(0);
@@ -147,9 +188,7 @@ namespace robocar
             _prev_tfl.dims.x = 0.0;
             _prev_tfl.dims.y = 0.0;
             _prev_tfl.dims.z = 0.0;
-            _prev_tfl.velocity.x = 0.0;
-            _prev_tfl.velocity.y = 0.0;
-            _prev_tfl.velocity.z = 0.0;
+            _prev_tfl.velocity = 0.0;
 
             _tfl_input.header.stamp = rclcpp::Time(0);
             _tfl_input.type = OBJ_TFL_NONE;
@@ -177,13 +216,13 @@ namespace robocar
             _sub_status = this->create_subscription<msg::Vehicle>("vehicle/status", 1,
                                                                   std::bind(&PlanningComponent::on_vehicle_status,
                                                                             this, std::placeholders::_1));
-            _sub_loc = this->create_subscription<msg::Localization>("localization/position", 1,
+            _sub_loc = this->create_subscription<msg::Localization>("localization/localization", 1,
                                                                     std::bind(&PlanningComponent::on_localization,
                                                                               this, std::placeholders::_1));
             _sub_waypoints = this->create_subscription<msg::Path>("map/waypoints", 1,
                                                                   std::bind(&PlanningComponent::on_waypoints,
                                                                             this, std::placeholders::_1));
-            _sub_objects3d = this->create_subscription<msg::Objects3d>("perception/lidar/objects3d", 1,
+            _sub_objects3d = this->create_subscription<msg::Objects3d>("perception/objects", 1,
                                                                        std::bind(&PlanningComponent::on_objects3d,
                                                                                  this, std::placeholders::_1));
             _sub_objects2d = this->create_subscription<msg::Objects2d>("perception/camera/objects2d", 1,
@@ -199,9 +238,12 @@ namespace robocar
 
         void PlanningComponent::serve()
         {
+            auto status = STATUS_OK;
+
             _mtx.lock();
             auto loc = _loc;
             auto loc_stamp = loc.header.stamp;
+            auto vehicle_steering = _vehicle_steering;
             auto waypoints = _waypoints;
             auto objects3d = _objects3d;
             auto objects2d = _objects2d;
@@ -231,8 +273,8 @@ namespace robocar
             v_tfl.header.frame_id = "vehicle";
             double cos_theta = cos(loc.yaw);
             double sin_theta = sin(loc.yaw);
-            double v_tfl_x = cos_theta * tfl.ground_center.x + sin_theta * tfl.ground_center.y - cos_theta * loc.x - sin_theta * loc.y;
-            double v_tfl_y = -sin_theta * tfl.ground_center.x + cos_theta * tfl.ground_center.y + sin_theta * loc.x - cos_theta * loc.y;
+            double v_tfl_x = cos_theta * tfl.ground_center.x + sin_theta * tfl.ground_center.y - cos_theta * loc.pose.position.x - sin_theta * loc.pose.position.y;
+            double v_tfl_y = -sin_theta * tfl.ground_center.x + cos_theta * tfl.ground_center.y + sin_theta * loc.pose.position.x - cos_theta * loc.pose.position.y;
             double v_tfl_yaw = atan2(tfl.direction.y, tfl.direction.x) + M_PI_2 - loc.yaw;
             v_tfl.ground_center.x = v_tfl_x;
             v_tfl.ground_center.y = v_tfl_y;
@@ -267,10 +309,10 @@ namespace robocar
             size_t nb_objects = __objects.size() / _object_dim;
 
             // MPPI state
-            std::vector<float> __state = {static_cast<float>(loc.x),
-                                          static_cast<float>(loc.y),
+            std::vector<float> __state = {static_cast<float>(loc.pose.position.x),
+                                          static_cast<float>(loc.pose.position.y),
                                           static_cast<float>(loc.yaw),
-                                          static_cast<float>(_vehicle_steering),
+                                          static_cast<float>(vehicle_steering),
                                           static_cast<float>(loc.vel),
                                           static_cast<float>(dt)};
 
@@ -281,8 +323,8 @@ namespace robocar
             __waypoints.resize(waypoints.waypoints.size() * waypoint_dim);
             for (auto &waypoint : waypoints.waypoints)
             {
-                __waypoints[offset_w] = waypoint.x;
-                __waypoints[offset_w + 1] = waypoint.y;
+                __waypoints[offset_w] = waypoint.pos.x;
+                __waypoints[offset_w + 1] = waypoint.pos.y;
                 __waypoints[offset_w + 2] = waypoint.yaw;
                 __waypoints[offset_w + 3] = waypoint.vel;
                 offset_w += waypoint_dim;
@@ -293,28 +335,36 @@ namespace robocar
                                                                 __objects);
             for (auto &w : trajectory)
             {
-                msg::Waypoint waypoint;
-                waypoint.x = w.x();
-                waypoint.y = w.y();
-                waypoint.yaw = w.yaw();
-                waypoint.yaw_rate = w.yaw_rate();
-                waypoint.vel = w.vel();
-                waypoint.accel = w.accel();
-                planning.trajectory.waypoints.push_back(waypoint);
+                nav_msgs::msg::TrajectoryPoint waypoint;
+                waypoint.pose.position.x = w.x();
+                waypoint.pose.position.y = w.y();
+                waypoint.pose.position.z = 0.0;
+                auto q = tf2::Quaternion(0.0, 0.0, w.yaw());
+                waypoint.pose.orientation.x = q.x();
+                waypoint.pose.orientation.y = q.y();
+                waypoint.pose.orientation.z = q.z();
+                waypoint.pose.orientation.w = q.w();
+                waypoint.velocity.linear.x = cos(w.yaw()) * w.vel();
+                waypoint.velocity.linear.y = sin(w.yaw()) * w.vel();
+                waypoint.velocity.linear.z = 0.0;
+                waypoint.acceleration.linear.x = cos(w.yaw()) * w.accel();
+                waypoint.acceleration.linear.y = sin(w.yaw()) * w.accel();
+                waypoint.acceleration.linear.z = 0.0;
+                planning.trajectory.points.push_back(waypoint);
             }
 
             // TODO use kalman filter for obstacle distance estimation
 
             // collision checker using direction
-            double dir_x = loc.x;
-            double dir_y = loc.y;
+            double dir_x = loc.pose.position.x;
+            double dir_y = loc.pose.position.y;
             double dir_yaw = loc.yaw;
-            if (planning.trajectory.waypoints.size() > 1)
+            if (planning.trajectory.points.size() > 1)
             {
-                size_t index = planning.trajectory.waypoints.size() - 1;
-                dir_x = planning.trajectory.waypoints[index].x;
-                dir_y = planning.trajectory.waypoints[index].y;
-                dir_yaw = planning.trajectory.waypoints[index].yaw;
+                size_t index = planning.trajectory.points.size() - 1;
+                dir_x = planning.trajectory.points[index].pose.position.x;
+                dir_y = planning.trajectory.points[index].pose.position.y;
+                dir_yaw = tf2::getYaw(planning.trajectory.points[index].pose.orientation);
             }
             size_t offset_o = 0;
             for (size_t i = 0; i < nb_objects; i++)
@@ -322,8 +372,8 @@ namespace robocar
                 double obj_x = __objects[offset_o];
                 double obj_y = __objects[offset_o + 1];
                 double obj_r = __objects[offset_o + 2];
-                double dx = obj_x - loc.x;
-                double dy = obj_y - loc.y;
+                double dx = obj_x - loc.pose.position.x;
+                double dy = obj_y - loc.pose.position.y;
                 double dist = std::sqrt(dx * dx + dy * dy);
 
                 // check collision using direction
@@ -341,19 +391,19 @@ namespace robocar
             }
 
             // collision checker on trajectory
-            for (auto &waypoint : planning.trajectory.waypoints)
+            for (auto &waypoint : planning.trajectory.points)
             {
                 size_t offset_o = 0;
                 for (size_t i = 0; i < nb_objects; i++)
                 {
-                    double dx = __objects[offset_o] - waypoint.x;
-                    double dy = __objects[offset_o + 1] - waypoint.y;
+                    double dx = __objects[offset_o] - waypoint.pose.position.x;
+                    double dy = __objects[offset_o + 1] - waypoint.pose.position.y;
                     double dist = std::sqrt(dx * dx + dy * dy) - __objects[offset_o + 2];
 
                     if (dist <= 0.0)
                     {
-                        dx = __objects[offset_o] - loc.x;
-                        dy = __objects[offset_o + 1] - loc.y;
+                        dx = __objects[offset_o] - loc.pose.position.x;
+                        dy = __objects[offset_o + 1] - loc.pose.position.y;
                         dist = std::sqrt(dx * dx + dy * dy);
 
                         if ((dist < planning.obstacle_d) || (planning.obstacle_d == -1.0))
@@ -382,8 +432,16 @@ namespace robocar
             obstacle_dv = _prev_obdv_sum / _obdv_window;
             planning.obstacle_dv = obstacle_dv;
 
+            // check trajectory validity
+            bool trajectory_valid = true;
+            if (planning.trajectory.points.size() < 1)
+            {
+                trajectory_valid = false;
+                status = STATUS_WARNING;
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 60000, "motion planner produced empty trajectory");
+            }
+
             // compute state
-            bool trajectory_valid = planning.trajectory.waypoints.size() > 0;
             bool obstacle = planning.obstacle_d != -1.0;
             if (_state == STATE_STANDBY)
             {
@@ -427,11 +485,11 @@ namespace robocar
             _prev_tfl = tfl;
 
             // publish trajectory marker
-            if (planning.trajectory.waypoints.size() > 0)
+            if (planning.trajectory.points.size() > 0)
             {
                 _trajectory_marker.header.stamp = loc_stamp;
 
-                if (planning.trajectory.waypoints.size() > 1)
+                if (planning.trajectory.points.size() > 1)
                 {
                     _trajectory_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
                 }
@@ -441,11 +499,11 @@ namespace robocar
                 }
 
                 _trajectory_marker.points.clear();
-                for (auto &waypoint : planning.trajectory.waypoints)
+                for (auto &waypoint : planning.trajectory.points)
                 {
                     geometry_msgs::msg::Point point;
-                    point.x = waypoint.x;
-                    point.y = waypoint.y;
+                    point.x = waypoint.pose.position.x;
+                    point.y = waypoint.pose.position.y;
                     _trajectory_marker.points.push_back(point);
                 }
 
@@ -454,6 +512,9 @@ namespace robocar
 
             // publish objects circles markers
             _pub_obj_circles_markers->publish(get_obj_circles_markers(__objects, loc));
+
+            // update status
+            this->set_status(status);
         }
 
         msg::Object3d PlanningComponent::traffic_light_match(uint64_t now,
@@ -478,8 +539,8 @@ namespace robocar
                 {
                     tfl_right = waypoint.tfl_right;
                     tfl_type = OBJ_TFL_NONE;
-                    tfl_x = waypoint.x;
-                    tfl_y = waypoint.y;
+                    tfl_x = waypoint.pos.x;
+                    tfl_y = waypoint.pos.y;
                     tfl_yaw = waypoint.yaw;
                     tfl_dim_x = 4.0;
                     tfl_dim_y = 2.0;
@@ -528,9 +589,7 @@ namespace robocar
             tfl.dims.x = tfl_dim_x;
             tfl.dims.y = tfl_dim_y;
             tfl.dims.z = tfl_dim_z;
-            tfl.velocity.x = 0.0;
-            tfl.velocity.y = 0.0;
-            tfl.velocity.z = 0.0;
+            tfl.velocity = 0.0;
             return tfl;
         }
 
@@ -658,10 +717,6 @@ namespace robocar
                 {
                     continue;
                 }
-                if (object.dims.z < 0.3)
-                {
-                    continue;
-                }
 
                 // direction angle along max dimension
                 double min_dim = 0.0;
@@ -705,12 +760,12 @@ namespace robocar
                 while (d < max_dim)
                 {
                     // rotation and translation into map frame
-                    double x = c_x * cos(loc.yaw) - c_y * sin(loc.yaw) + loc.x;
-                    double y = c_x * sin(loc.yaw) + c_y * cos(loc.yaw) + loc.y;
+                    double x = c_x * cos(loc.yaw) - c_y * sin(loc.yaw) + loc.pose.position.x;
+                    double y = c_x * sin(loc.yaw) + c_y * cos(loc.yaw) + loc.pose.position.y;
 
                     // for (auto& waypoint : waypoints.waypoint()) {
-                    //     double dx = x - waypoint.x();
-                    //     double dy = y - waypoint.y();
+                    //     double dx = x - waypoint.pos.x;
+                    //     double dy = y - waypoint.pos.y;
                     //     double dist = std::sqrt(dx * dx + dy * dy) - R;
 
                     //     if (dist <= 0.0) {
@@ -739,12 +794,12 @@ namespace robocar
                     c_y = object.ground_center.y + (max_dim / 2.0) * sin(theta) - edge_l * sin(theta);
 
                     // rotation and translation into map frame
-                    double x = c_x * cos(loc.yaw) - c_y * sin(loc.yaw) + loc.x;
-                    double y = c_x * sin(loc.yaw) + c_y * cos(loc.yaw) + loc.y;
+                    double x = c_x * cos(loc.yaw) - c_y * sin(loc.yaw) + loc.pose.position.x;
+                    double y = c_x * sin(loc.yaw) + c_y * cos(loc.yaw) + loc.pose.position.y;
 
                     // for (auto& waypoint : waypoints.waypoint()) {
-                    //     double dx = x - waypoint.x();
-                    //     double dy = y - waypoint.y();
+                    //     double dx = x - waypoint.pos.x;
+                    //     double dy = y - waypoint.pos.y;
                     //     double dist = std::sqrt(dx * dx + dy * dy) - R;
 
                     //     if (dist <= 0.0) {
@@ -845,51 +900,44 @@ namespace robocar
 
         void PlanningComponent::on_tfl_input(const msg::TrafficLight &tfl)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _tfl_input = tfl;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_vehicle_status(const msg::Vehicle &status)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _vehicle_steering = status.steering;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_localization(const msg::Localization &loc)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _loc = loc;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_waypoints(const msg::Path &waypoints)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _waypoints = waypoints;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_objects3d(const msg::Objects3d &objects)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _objects3d = objects;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_objects2d(const msg::Objects2d &objects)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _objects2d = objects;
-            _mtx.unlock();
         }
 
         void PlanningComponent::on_target_speed(const msg::TargetSpeed &target_speed)
         {
-            _mtx.lock();
+            std::lock_guard<std::mutex> lock(_mtx);
             _target_velocity = target_speed.speed;
-            _mtx.unlock();
         }
 
     } // namespace planning

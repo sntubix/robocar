@@ -24,24 +24,30 @@ namespace robocar::drivers::gnss::gsof
     const uint8_t INS_NAV_INFO = 0x31;
 }
 
-GsofComponent::GsofComponent(const robocar::Params &params) : robocar::Component(params)
+GsofComponent::GsofComponent(const std::string& name) : robocar::Component(name)
 {
     // params
-    _host = params.get("host").to_string();
+    this->declare_parameter("host", "192.168.1.101");
+    this->declare_parameter("port", 28001);
+    this->declare_parameter("leap_seconds", 18);
+
+    _host = this->get_parameter("host").as_string();
     if (_host.empty())
     {
         throw std::invalid_argument("invalid 'host'");
     }
-    _port = params.get("port").to_int();
+    _port = this->get_parameter("port").as_int();
     if (_port < 0)
     {
         throw std::invalid_argument("'port' must be >= 0");
     }
-    _leap_seconds = params.get("leap_seconds").to_int();
+    _leap_seconds = this->get_parameter("leap_seconds").as_int();
 
     // init GNSS message
     _gnss.header.stamp = rclcpp::Time(0);
     _gnss.header.frame_id = "vehicle";
+    _gnss.imu_status = msg::GNSS::IMU_STATUS_GPS_ONLY;
+    _gnss.fix_quality = msg::GNSS::FIX_QUALITY_NONE;
     _gnss.lat = 0.0;
     _gnss.lon = 0.0;
     _gnss.altitude = 0.0;
@@ -58,15 +64,17 @@ GsofComponent::GsofComponent(const robocar::Params &params) : robocar::Component
     _gnss.accel_x = 0.0;
     _gnss.accel_y = 0.0;
     _gnss.accel_z = 0.0;
+    _gnss.pos_rms = 0.0;
     _gnss.sigma_x = 0.0;
     _gnss.sigma_y = 0.0;
+    _gnss.sigma_z = 0.0;
 
     // connect to GNSS
-    _io_service.reset(new io_service());
-    _socket.reset(new ip::tcp::socket(*_io_service));
+    _io_context.reset(new io_context());
+    _socket.reset(new ip::tcp::socket(*_io_context));
     try
     {
-        _socket->connect(ip::tcp::endpoint(ip::address::from_string(_host), _port));
+        _socket->connect(ip::tcp::endpoint(ip::make_address(_host), _port));
         _connected = true;
         RCLCPP_INFO(this->get_logger(), "GNSS connected");
     }
@@ -107,7 +115,7 @@ size_t GsofComponent::read_data(size_t n)
 
 bool GsofComponent::read_packet()
 {
-    while (true)
+    while (this->keep_running())
     {
         // look for STX
         if (_buffer.size() < 6)
@@ -218,7 +226,7 @@ void GsofComponent::serve()
         try
         {
             _socket->close();
-            _socket->connect(ip::tcp::endpoint(ip::address::from_string(_host), _port));
+            _socket->connect(ip::tcp::endpoint(ip::make_address(_host), _port));
             _connected = true;
         }
         catch (std::exception &e)
@@ -266,8 +274,10 @@ void GsofComponent::read_record()
         case gsof::POSITION_SIGMA:
             if (_r_buffer.size() == (0x26 + 2))
             {
+                _gnss.pos_rms = get_float(_r_buffer.data() + 2);
                 _gnss.sigma_x = get_float(_r_buffer.data() + 6);
                 _gnss.sigma_y = get_float(_r_buffer.data() + 10);
+                _gnss.sigma_z = get_float(_r_buffer.data() + 18);
             }
             break;
 
@@ -284,7 +294,11 @@ void GsofComponent::read_record()
                 int gps_weeks = get_int16(_r_buffer.data() + 2);
                 int gps_time = get_int32(_r_buffer.data() + 4);
                 uint64_t stamp = gps_to_unix_time(gps_weeks, gps_time);
-                _gnss.header.stamp = robocar::utils::unix_ms_to_ros_time(stamp);
+                // TODO fix GNSS stamp
+                //_gnss.header.stamp = robocar::utils::unix_ms_to_ros_time(stamp);
+                _gnss.header.stamp = this->get_clock()->now();
+                _gnss.imu_status = _r_buffer[8];
+                _gnss.fix_quality = _r_buffer[9];
                 _gnss.lat = get_double(_r_buffer.data() + 10);
                 _gnss.lon = get_double(_r_buffer.data() + 18);
                 _gnss.altitude = get_double(_r_buffer.data() + 26);

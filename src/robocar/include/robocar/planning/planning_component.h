@@ -3,8 +3,7 @@
  * Copyright (c) 2024 University of Luxembourg
  */
 
-#ifndef ROBOCAR_PLANNING_PLANNING_COMPONENT_H
-#define ROBOCAR_PLANNING_PLANNING_COMPONENT_H
+#pragma once
 
 #include "robocar/core/robocar.h"
 #include "robocar/planning/mppi/mppi.h"
@@ -21,7 +20,7 @@ namespace robocar
 		class PlanningComponent : public robocar::Component
 		{
 		public:
-			PlanningComponent(const robocar::Params &params);
+			PlanningComponent(const std::string& name);
 
 			void serve() override;
 
@@ -30,6 +29,7 @@ namespace robocar
 			double _target_velocity = 0.0;
 			double _vehicle_length = 4.14;
 			double _vehicle_width = 1.8;
+			double _vehicle_height = 1.6;
 			double _wheel_base = 2.57;
 			double _margin_up = 0.4;
 			double _margin_down = 0.25;
@@ -113,5 +113,3 @@ namespace robocar
 
 	} // namespace planning
 } // namespace robocar
-
-#endif // ROBOCAR_PLANNING_PLANNING_COMPONENT_H
